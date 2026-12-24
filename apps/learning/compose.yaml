@@ -1,0 +1,24 @@
+name: study-with-ai-p1
+
+services:
+  postgres:
+    build: ./scripts
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${P1_POSTGRES_ADMIN_PASSWORD:?set P1_POSTGRES_ADMIN_PASSWORD to a strong admin password}
+      P1_DEV_DB_PASSWORD: ${P1_DEV_DB_PASSWORD:?set P1_DEV_DB_PASSWORD to a strong password for role study_p1_dev}
+      P1_TEST_DB_PASSWORD: ${P1_TEST_DB_PASSWORD:?set P1_TEST_DB_PASSWORD to a strong password for role study_p1_test}
+    ports:
+      - "127.0.0.1:${P1_POSTGRES_PORT:-55433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=$$P1_DEV_DB_PASSWORD psql -X -w -q -h 127.0.0.1 -U study_p1_dev -d study_p1_dev -v ON_ERROR_STOP=1 -c 'SELECT 1' >/dev/null && PGPASSWORD=$$P1_TEST_DB_PASSWORD psql -X -w -q -h 127.0.0.1 -U study_p1_test -d study_p1_test -v ON_ERROR_STOP=1 -c 'SELECT 1' >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+volumes:
+  pgdata:
