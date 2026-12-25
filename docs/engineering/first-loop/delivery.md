@@ -333,7 +333,7 @@ K1 单目标工作台位于 `apps/web`，采用 React、TypeScript 和 Vite。�
 
 ### 2026-12-26 #11 最终独立 QA 复验通过与收尾状态（#2–#12 全部 CLOSED，提交/发布待决策）
 
-> 本节为文档收尾记录（仅修改文档，**未改任何生产代码或测试**）。收尾过程未 `git commit` / `git push`、未创建 PR、未评论或关闭任何 GitHub Issue、未修改或重启业主服务、未替换 `apps/web/dist`。
+> 本节为文档收尾记录（仅修改文档，**未改任何生产代码或测试**）。该收尾时点未 `git commit` / `git push`（故下文记录的 `HEAD=76c2d3d`、工作区未提交均为该时点快照）；其后修复代码/测试/文档已提交为 `b8cb774965c2bec7ecfa299cfedffabeda6d427c` 并推送 `origin/main`，详见下文「2026-12-26 工作台修复提交与推送记录」。全程未创建 PR、未评论或关闭任何 GitHub Issue、未修改或重启业主服务、未替换 `apps/web/dist`。
 
 #### 1. 最终独立 QA 结论与 GitHub 实际状态（只读核对）
 
@@ -370,21 +370,46 @@ K1 单目标工作台位于 `apps/web`，采用 React、TypeScript 和 Vite。�
 - **前端精确换题文案集合与后端文案硬编码耦合**：`apps/web/src/controller.ts` 中的 `LIVE_AUTO_SWITCH_FEEDBACK_MESSAGES`（5 句精确文案）与后端 `apps/learning/learning/live_runtime.py` `_safe_submit_message`（757–766 行）的返回值逐字对应，`REPLAY_SUBMIT_FEEDBACK_PREFIX` 与 `k1.py` `submit_feedback_message`（215–226 行）格式对应，二者均为前端硬编码精确匹配。
 - **同步回归要求**：**未来后端修改 `_safe_submit_message` 或 `submit_feedback_message` 文案时，必须同步更新前端上述常量，并同步更新相关回归测试断言（`issue-11-12-regressions.test.tsx`、`workbench-feedback.test.tsx` 等）**。若未同步，无可靠快照时的回退表现仅为安全分类说明（`previousAttemptFallbackExplanation`），**不会导致新答疑冒充上一题反馈**，但精确换题反馈原文的识别与沿用会退化为分类兜底说明。
 
-#### 4. 遗留说明与下一步（提交/发布待决策）
+#### 4. 遗留说明与下一步（提交已完成，发布与 `#1` 待决策）
 
 - **非缺陷的展示边界**：无可靠内存快照（如整页刷新）且服务端 `goal.message` 已被新题消息覆盖时，卡片正文按设计显示分类安全说明而非上一题导师逐字原文（QA 报告 §6.3 确认符合 Issue #11 原文要求）；后端全量测试 222/222 按规则沿用未重复执行，Replay 模式由 Vitest 60/60 覆盖未单独跑真实 Chrome（QA §6.4）。
-- **Issue 已关闭 ≠ 代码已提交或本机已发布**：`18742` 仍伺服旧版 `index-uGWijhpD.js`（`apps/web/dist` 三文件 SHA-256 未变、服务未重启）；所有代码、测试与文档改动仍保留在工作区未提交、未推送（`HEAD` 与 `origin/main` 均为 `76c2d3d`）。
-- **下一步（提交/发布待决策，由协调者与业主决定）**：
-  1. 是否将工作区全部未提交改动 `git commit` 并 `git push` 到远端（以及提交划分与说明）。
+- **代码已推送 ≠ 本机或线上已发布**：`18742` 仍伺服旧版 `index-uGWijhpD.js`（`apps/web/dist` 三文件 SHA-256 未变、服务未重启）；本轮修复代码、测试与相关文档已提交为 `b8cb774965c2bec7ecfa299cfedffabeda6d427c` 并推送 `origin/main`（外加随后的独立文档提交），工作区仅保留未跟踪的 `output/playwright/p3-desktop.png` 与 `p3-mobile.png`。
+- **下一步（发布与汇总单待决策，由协调者与业主决定）**：
+  1. ~~修复代码与文档提交并推送 `origin/main`~~ —— **已完成**：修复提交 `b8cb774965c2bec7ecfa299cfedffabeda6d427c` 普通推送成功（`76c2d3d..b8cb774`），独立文档提交随后普通推送（见下一节）。
   2. 是否替换 `apps/web/dist` 并将本机 `18742` preview 更新/重启为新版产物（以及发布后的线上冒烟复验与是否部署到正式环境）。
   3. 仍 `OPEN` 的 **`#1`** 发布决策/验收汇总单如何处理（保留待发布完成后关闭，或另行决策）。
   4. 其余既有独立事项（Kimi 产品 API 权限与 Key、DeepSeek 终验批次实扣对账、P4 续学与 P4/P5 验收）继续按各自完成标准验收，不因 #2–#12 关闭而自动视为完成。
+
+### 2026-12-26 工作台修复提交与推送记录（origin/main）
+
+本节由 Orca 派发的本地 Kimi Code 提交/推送 worker（`task_16dd16701dc5`）亲自执行并记录，未派生子代理；提交前未修改任何产品实现或测试。
+
+- **会话模型 / 思考强度 / 1M 上下文运行证据**：
+  - Session ID `session_0c805287-f3ef-4236-9179-1224ac4d6d23`（`KIMI_CODE_SESSION_ID`），会话目录 `~/.kimi-code/sessions/wd_study-with-ai_74294ca5d9fb/session_0c805287-f3ef-4236-9179-1224ac4d6d23/`；Bash 父进程链核对本会话进程为 `kimi-code`（PID `30484`）。
+  - 环境变量：`KIMI_MODEL_THINKING_EFFORT=max`、`KIMI_MODEL_MAX_CONTEXT_SIZE=1048576`（= 1 MiB，1M 上下文）；`~/.kimi-code/config.toml` 中 `[models."kimi-code/k3.2-flash"]` 配置 `model = "k3.2-flash"`、`max_context_size = 1048576`。
+  - `logs/kimi-code.log` 核对时全程唯一 1 条 `llm config`：`2026-12-25T16:26:43.950Z INFO llm config turnStep=0.1 provider=openai model=k3.2-flash modelAlias=kimi-code/k3.2-flash thinkingEffort=max systemPromptChars=29991 toolCount=27`（无改模型/改档行）。
+  - `agents/main/wire.jsonl` 核对时 `usage.record` 的 `model` 集合仅为 `["kimi-code/k3.2-flash"]`，`step.end` 的 `model` 集合仅为 `["k3.2-flash"]`。`profile.bind` 的 `thinkingEffort: "high"` 为启动时 `config.toml` 初始快照（早于 `KIMI_MODEL_THINKING_EFFORT=max` 环境变量覆盖），与独立 QA 报告 §1 口径一致。结论：全程为 **Kimi K3.2 Flash（`kimi-code/k3.2-flash`）、思考强度 `max`、1M 上下文**。
+- **远端历史与提交前检查**：
+  - 推送前本地 `HEAD`、`origin/main`、`git ls-remote origin refs/heads/main` 均为基线 `76c2d3d4753bdb5a0ce25ff7b298e446949f144b`，`git fetch origin` 后核对远端历史一致、无分叉。
+  - 未暂存 `git diff --check` 退出码 **`0`**；按显式 22 文件清单暂存后 `git diff --cached --check` 退出码 **`0`**，暂存清单与候选清单逐项一致（16 修改 + 6 新增，`+3388/-100`）。
+- **敏感检查与排除项**：
+  - 对全部 22 个候选文件做正则扫描（OpenAI/DeepSeek 风格 `sk-` 密钥、GitHub token、AWS key、私钥块、`Bearer`、API key/密码/token 赋值、JWT），共 5 处命中且全部为测试假数据：`apps/learning/tests/test_workbench_advance_intent.py` 的 `sk-test-FAKE-WBREV-DS-KEY`（1 处）与 4 个前端测试文件中的 `test-only-token-alice`（各 1 处）。
+  - 未纳入任何 `.env`、凭据、真实 token、真实用户数据、本机运行状态、日志、sqlite/数据库文件或临时 QA 证据。继续排除 `output/playwright/p3-desktop.png` 与 `output/playwright/p3-mobile.png`（两张旧 QA 截图保留本地未跟踪；`output/playwright/.playwright-cli` 为空目录，Git 不跟踪）。
+- **两个提交与普通推送结果**（均无强推、无 `reset`/`clean`、无历史改写、无自动 rebase/合并、未创建 PR）：
+  1. **修复提交** `b8cb774965c2bec7ecfa299cfedffabeda6d427c`：首行 `Fix workbench QA issues #2-#12, feedback attribution, and help labels`。普通 `git push origin main` 输出 `76c2d3d..b8cb774  main -> main`、退出码 `0`。推送后 `git rev-parse HEAD`、`origin/main`、`@{u}` 与 `git ls-remote origin refs/heads/main` 均为 `b8cb774965c2bec7ecfa299cfedffabeda6d427c`；`gh api repos/HenryLiang/study-with-ai/commits/b8cb774965c2bec7ecfa299cfedffabeda6d427c` 与 `branches/main` 均返回同一 SHA，仓库 `PUBLIC`（`https://github.com/HenryLiang/study-with-ai`），GitHub 可见。
+     - **文件范围（22 个）**：后端 `apps/learning/learning/{domain.py,live_runtime.py,schemas.py}`、`apps/learning/tests/test_workbench_advance_intent.py`（新增，6 项）、`apps/learning/README.md`；前端 `apps/web/src/{controller.ts,labels.ts,styles.css}`、`apps/web/src/components/{ActivityPanel.tsx,GoalEntry.tsx,SubmissionResult.tsx}`、`apps/web/src/feedback.css`（新增）、`apps/web/tests/replayBackend.ts` 及 4 个前端测试文件（`issue-regressions.test.tsx`、`workbench-feedback.test.tsx`、`workbench-touch-entry.test.tsx` 新增，`issue-11-12-regressions.test.tsx` 新增）、`apps/web/README.md`；根 `README.md` 与文档 `docs/engineering/first-loop/{contracts.md,delivery.md}`、`docs/product/learning-workbench.md`。（注：上述 4 个前端测试文件相对原基线 `76c2d3d` 均为新增；`workbench.test.tsx` 本轮未改。）
+  2. **独立文档提交**：仅修改 `README.md` 与 `docs/engineering/first-loop/delivery.md`，提交信息 `Update README and delivery docs with fix push evidence`，同样以普通 `git push origin main` 推送。推送完成后最终核对本地 `HEAD`、`origin/main`、`@{u}`、`git ls-remote origin refs/heads/main` 与 GitHub API `main` 分支 SHA 全部一致（实测值在 worker_done 汇报中给出）。
+- **最终 QA、真实 Chrome 与账本证据（沿用独立 QA 结论，提交内容与其核验工作树一致）**：
+  - 前端 Vitest **5 文件 60/60 通过**（29 + 4 + 5 + 10 + 12），类型检查与非增量 `tsc` 退出码均 `0`；后端 `apps/learning` 43 个代码/测试/SQL/toml 文件哈希未变，沿用独立 QA 实测 **222/222（0 跳过）**。
+  - 真实 Chrome `159.0.8154.113` + Live API/worker + 独立 tmpfs PostgreSQL + 纯内存 `FakeTransport`：**4/4 主场景 + 补充跃迁探针 + 安全核验全部通过（`all_pass: true`）**；`FakeTransport` **27 次调用 = `llm_attempts` 27 行**（`succeeded=27`、`SUM(total_tokens)=3240=120×27`、`ledger_match: true`），**0 非回环请求、0 `pageerror`（另 0 console error）、0 真实付费模型**。报告 `/tmp/swa-qa-r1-reverify/qa-r1-reverify-report.md`。
+  - GitHub Issue 状态在推送后再次用 `gh issue list` 只读核对：**#2–#12 全部 `CLOSED`**，唯一 `OPEN` 为 **`#1`**（`[QA] 工作台分阶段改版独立验收缺陷汇总`）。本次任务未评论、未编辑、未关闭任何 Issue，未建 PR。
+- **受保护资源与未发布边界**：`18742`（PID `72909`）、`18472`（PID `24404`）、`15472`（PID `61197`）与业主 worker（PID `24400`）的 PID 与启动时间均未变，业主数据库未访问；`apps/web/dist` 三文件 SHA-256 未变（仍为 `index-uGWijhpD.js` / `index-C9pNvlvc.css`），`18742` 仍伺服旧版。是否替换 `dist` 发布 `18742`、是否部署正式环境以及 `#1` 处理方式仍待业主/协调者决策。
 
 ## 下一步与完成标准
 
 |事项|依赖与完成标准|
 |---|---|
-|工作台 #2–#12 修复提交与 `18742` 发布（提交/发布待决策）|#2–#12 均已通过独立 QA 并全部 `CLOSED`（#11 最终 QA 报告 `/tmp/swa-qa-r1-reverify/qa-r1-reverify-report.md`：60/60、真实 Chrome 全场景、FakeTransport 27 次 = 27 行账本、0 非回环/0 `pageerror`/0 真实付费模型）。改动尚未 commit/push，`18742` 仍伺服旧版 `index-uGWijhpD.js`。由协调者/业主决定是否提交并推送工作区改动、是否替换 `apps/web/dist` 并更新 `18742`（含发布后冒烟），以及 `#1` 汇总单处理方式；维护时注意前端 `LIVE_AUTO_SWITCH_FEEDBACK_MESSAGES` 与后端 `_safe_submit_message` 文案同步回归。|
+|工作台 #2–#12 修复已推送 `origin/main`；`18742` 发布与 `#1` 待决策|#2–#12 均已通过独立 QA 并全部 `CLOSED`（#11 最终 QA 报告 `/tmp/swa-qa-r1-reverify/qa-r1-reverify-report.md`：前端 60/60、后端沿用 222/222、真实 Chrome 全场景、FakeTransport 27 次 = 27 行账本 `3240` token、0 非回环/0 `pageerror`/0 真实付费模型）。修复提交 `b8cb774965c2bec7ecfa299cfedffabeda6d427c` 及独立文档提交已普通推送至 `origin/main`；`18742` 仍伺服旧版 `index-uGWijhpD.js`。剩余待业主/协调者决策：是否替换 `apps/web/dist` 并更新 `18742`（含发布后冒烟）、是否部署正式环境，以及 `#1` 汇总单处理方式；维护时注意前端 `LIVE_AUTO_SWITCH_FEEDBACK_MESSAGES` 与后端 `_safe_submit_message` 文案同步回归。|
 |试用易用性，建议优先评审|业主确认本轮范围和优先级，先评审固定题域入口与交卷后首屏，再决定是否一并调整三栏与帮助入口。用有提示、无提示和交卷后刷新三条路径，请首次试用者在没有口头引导时说出当前任务并找到下一步，逐项记录上述检查结果。|
 |P4 真实续学验收|用与开发不同的题目运行 L01–L03、L07、L08 及 L06 的 K1 更正恢复部分。关闭全部应用进程、保留数据库，重启后打开同一目标，核对原答、帮助记录、撤回的评估证据和续学停点。记录运行号、答卷校验、模型结果、已知失败和待核项。见[首轮验收清单](README.md#6-验收清单)。|
 |Kimi 产品 API 与默认模型待办|取得授权并在本机注入产品 Key，先用只读接口验证模型可用，核对费率并补齐应用计价，再按批准预算验收导师出题、独立评估和交卷后导师动作。记录回执、应用用量和供应商账单粒度。完成默认配置及相关学习功能回归后再确认切换。对应 Orca 事项 #3。|
