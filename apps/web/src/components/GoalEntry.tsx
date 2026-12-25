@@ -146,7 +146,7 @@ export function GoalEntryPanel({
   );
   const [openId, setOpenId] = useState('');
   const busyCreate = Boolean(state.busy['createGoal']);
-  const offTopic = Boolean(newGoalText.trim()) && !/(目标词|概率|损失|大模型|训练)/.test(newGoalText);
+  const offTopic = Boolean(newGoalText.trim()) && !/(目标词|概率|损失|大模型)/.test(newGoalText);
 
   const submitCreate = (e: FormEvent) => {
     e.preventDefault();
@@ -188,7 +188,7 @@ export function GoalEntryPanel({
                 <textarea
                   id="new-goal-text"
                   className="answer-area"
-                  style={{ minBlockSize: 96, fontSize: 14 }}
+                  style={{ minBlockSize: 96 }}
                   rows={3}
                   maxLength={4000}
                   value={newGoalText}

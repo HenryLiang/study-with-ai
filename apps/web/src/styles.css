@@ -1554,3 +1554,44 @@ summary:focus-visible {
 .routine-status .band {
   border-radius: 0 0 11px 11px;
 }
+
+@media (max-width: 1099px), (pointer: coarse) {
+  button,
+  .btn,
+  .primary,
+  .chip,
+  .btn.small-btn,
+  .plain.small-btn,
+  .sidecard button,
+  .layout button,
+  .select-input,
+  input[type="text"],
+  input[type="password"],
+  select,
+  summary,
+  .record-fold > summary,
+  .answer-editor-fold > summary,
+  .help-disclosure > summary,
+  .diagnostic-fold > summary,
+  .help-declaration > summary,
+  .routine-status > summary,
+  details.compact-details > summary {
+    min-block-size: 48px;
+  }
+
+  .send {
+    inline-size: 48px;
+    block-size: 48px;
+    min-inline-size: 48px;
+    min-block-size: 48px;
+  }
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .answer-area,
+  .text-input,
+  .select-input,
+  .chatComposer textarea {
+    font-size: 16px !important;
+  }
+}

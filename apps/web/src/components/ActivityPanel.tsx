@@ -1,5 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { confirmedAttemptForTask, type WorkbenchController, type WorkbenchState } from '../controller';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  confirmedAttemptForTask,
+  previousAttemptFeedbackText,
+  type WorkbenchController,
+  type WorkbenchState,
+} from '../controller';
 import {
   directionLabel,
   helpDeliveryLabel,
@@ -13,6 +18,7 @@ import {
 } from '../labels';
 import type { CurrentTask, Direction, HelpKind } from '../types';
 import { SubmissionResult } from './SubmissionResult';
+import '../feedback.css';
 
 function focusAskInput(controller: WorkbenchController) {
   controller.expandTutorMobile();
@@ -149,6 +155,43 @@ export function ActivityPanel({
   const hasActiveRuns = activeRuns.length > 0;
   const submitRunning = activeRuns.some(([, r]) => r.kind === 'submit');
   const hasConfirmedResult = Boolean(confirmedAttempt);
+  const latestAttempt = snap.latest_attempt;
+  const previousAttempt =
+    task &&
+    latestAttempt &&
+    !latestAttempt.corrected &&
+    (latestAttempt.task_id !== task.id || latestAttempt.task_version !== task.version)
+      ? latestAttempt
+      : null;
+  const previousProgress = previousAttempt
+    ? snap.progress.find((p) => p.skill === 'K1' && p.basis.includes(previousAttempt.attempt_id))
+    : undefined;
+  const previousFeedbackText = previousAttempt
+    ? previousAttemptFeedbackText(
+        snap,
+        previousAttempt.attempt_id,
+        previousProgress?.state,
+        state.attemptFeedbackById,
+      )
+    : '';
+  const previousFeedbackRef = useRef<HTMLElement | null>(null);
+  const seenPreviousAttemptRef = useRef<string | null>(null);
+  const previousAttemptId = previousAttempt?.attempt_id ?? null;
+  useEffect(() => {
+    if (!previousAttemptId) {
+      seenPreviousAttemptRef.current = null;
+      return;
+    }
+    if (seenPreviousAttemptRef.current === previousAttemptId) return;
+    seenPreviousAttemptRef.current = previousAttemptId;
+    const el = previousFeedbackRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+    if (rect.top < 0 || rect.bottom > viewportHeight) {
+      el.scrollIntoView?.({ block: 'start' });
+    }
+  }, [previousAttemptId]);
 
   const busySubmit = Boolean(state.busy['event:submit']);
   const submitDisabled =
@@ -278,6 +321,49 @@ export function ActivityPanel({
 
         {task && (
           <>
+            {previousAttempt && (
+              <section
+                ref={previousFeedbackRef}
+                className="band previous-feedback"
+                data-testid="previous-attempt-feedback"
+                aria-labelledby="previous-attempt-feedback-heading"
+              >
+                <div className="previous-feedback-head">
+                  <h2 id="previous-attempt-feedback-heading" className="previous-feedback-title">
+                    上一题结果与反馈
+                  </h2>
+                  <div className="previous-feedback-tags">
+                    <span className="tag neutral">已交卷</span>
+                    {previousProgress && (
+                      <span
+                        className={`tag${previousProgress.state === 'independent' ? ' neutral' : ' warn'}`}
+                        data-testid="previous-attempt-state"
+                      >
+                        {progressStateLabel(previousProgress.state)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div role="status" className="previous-feedback-body">
+                  <p className="result-lead pre-wrap previous-feedback-message" data-testid="previous-attempt-message">
+                    {previousFeedbackText}
+                  </p>
+                  <div className="meta-grid previous-feedback-meta">
+                    <span>方向：{directionLabel(previousAttempt.direction)}</span>
+                    <span>帮助记录：{helpStateLabel(previousAttempt.help_state)}</span>
+                  </div>
+                  {previousProgress?.quote && (
+                    <p className="small pre-wrap previous-feedback-quote">
+                      理由依据引用：{previousProgress.quote}
+                    </p>
+                  )}
+                  <p className="small pre-wrap previous-feedback-answer" data-testid="previous-attempt-answer">
+                    上一题原答：{previousAttempt.text}
+                  </p>
+                </div>
+              </section>
+            )}
+
             <div className="row" style={{ gap: 6 }}>
               <span className="tag neutral">{purposeLabel(task.purpose)}</span>
               <span className="tag neutral">{taskKindLabel(task.kind)}</span>
@@ -441,7 +527,7 @@ export function ActivityPanel({
                           : slot?.networkError
                             ? '草稿保存未确认（网络异常），文本已保留'
                             : matchesConfirmedAttempt
-                              ? '原答已提交并保存（见下方原答）'
+                              ? '原答已提交并保存（见上方原答）'
                               : slot?.dirty
                                 ? `有未保存更改（基于草稿版本 ${slot.baseDraftRevision}）`
                                 : `草稿已同步（版本 ${slot?.baseDraftRevision ?? task.draft_revision}）`}
@@ -466,7 +552,7 @@ export function ActivityPanel({
                 </div>
 
                 {slot?.conflict && (
-                  <div className="band warn" style={{ marginBlockStart: 12 }} data-testid="draft-conflict">
+                  <div className="band warn" style={{ marginBlockStart: 12 }} data-testid="draft-conflict" role="alert">
                     <strong>服务端草稿已被更新，你的本地文本未覆盖。</strong>
                     <div className="draft-compare">
                       <div>

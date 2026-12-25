@@ -1037,6 +1037,51 @@ def _process_live_tutor_step(
         run = dict(run_row)
         run_kind = run["kind"]
         goal = dict(conn.execute("SELECT * FROM learning_goals WHERE goal_id = %s", (run["goal_id"],)).fetchone())
+        ask_intent = (run["input_snapshot"] or {}).get("ask_intent") if run_kind == "ask" else None
+        if run_kind == "ask" and ask_intent in ("advance", "recheck"):
+            if settings is not None and ("*" in settings.fail_before or run_id in settings.fail_before):
+                return mark_live_failed(dsn, run_id, claim_token, worker_id, "simulated_transient_error")
+            target_purpose = "recheck" if ask_intent == "recheck" else "followup"
+
+            def plan_explicit_task(conn, g, r):
+                cur_task, _, _ = _current_task_and_flags(conn, g["owner_id"], g)
+                ref_dir = _reference_direction(cur_task)
+                entry = domain.pick_unseen_catalog_entry(
+                    conn,
+                    g["owner_id"],
+                    reference_direction=ref_dir,
+                    prefer_direction_change=True,
+                )
+                if entry is not None:
+                    tid, tver = domain._create_task_from_entry(
+                        conn, g["owner_id"], g["goal_id"], entry, target_purpose, source="live"
+                    )
+                    msg = (
+                        "已为你换了一道复核题，输入与帮助记录独立；请判断方向并说明理由。"
+                        if target_purpose == "recheck"
+                        else "已为你换了一道新的练习（巩固练习），输入与帮助记录独立；请判断方向并说明理由。"
+                    )
+                    return {
+                        "touch_task": True,
+                        "current_task_id": tid,
+                        "current_task_version": tver,
+                        "message": msg,
+                        "hold_reason": None,
+                        "status": "active",
+                    }
+                return {
+                    "touch_task": True,
+                    "current_task_id": None,
+                    "current_task_version": None,
+                    "message": "当前没有未见过的新变式可出，保持待复核。",
+                    "hold_reason": "no_unseen_variant",
+                    "status": "active",
+                }
+
+            res = commit_live_run(dsn, run_id, claim_token, worker_id, plan_fn=plan_explicit_task)
+            return res["outcome"] if res["outcome"] != "failed" else mark_live_failed(
+                dsn, run_id, claim_token, worker_id, res.get("error_code") or "model_request_failed"
+            )
         task, unanswered, help_state = _current_task_and_flags(conn, run["owner_id"], goal)
         progress_state = _progress_state_summary(conn, run["owner_id"], run["goal_id"])
 

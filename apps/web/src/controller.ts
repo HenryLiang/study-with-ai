@@ -68,7 +68,7 @@ export interface UnconfirmedItem {
 export type RetryDescriptor =
   | { kind: 'submit'; label: string; direction: Direction }
   | { kind: 'help'; label: string; helpKind: HelpKind }
-  | { kind: 'ask'; label: string; text: string }
+  | { kind: 'ask'; label: string; text: string; intent?: 'advance' | 'recheck' }
   | { kind: 'correct'; label: string; attemptId: string; reason: string }
   | { kind: 'pause'; label: string }
   | { kind: 'resume'; label: string }
@@ -99,6 +99,7 @@ export interface WorkbenchState {
   conflict: ConflictNotice | null;
   conflictRefreshing: boolean;
   drafts: Record<string, DraftSlot>;
+  attemptFeedbackById: Record<string, string>;
   directionByTask: Record<string, Direction | undefined>;
   declaredHelpByTask: Record<string, 'none' | 'guessed' | 'external_help'>;
   askDraft: string;
@@ -127,6 +128,73 @@ const ACTIVE_RUN_STATUSES = new Set(['received', 'running']);
 export function confirmedAttemptForTask(snap: GoalSnapshot, task: CurrentTask): LatestAttempt | null {
   const attempt = snap.latest_attempt;
   return attempt && attempt.task_id === task.id && attempt.task_version === task.version ? attempt : null;
+}
+
+const NON_FEEDBACK_MESSAGE_PREFIXES = [
+  '回答已保存，正在核对',
+  '问题已记录，正在处理',
+  '复核换题请求已记录',
+  '换题请求已记录',
+  '正在安排复核新题',
+  '正在安排下一道新题',
+  '已受理重试，沿用已保存的事实继续',
+  '已暂停',
+  '已恢复学习',
+  '（回放）已恢复学习',
+];
+
+function isTransientStatusMessage(message: string): boolean {
+  const trimmed = message.trim();
+  if (!trimmed) return true;
+  return NON_FEEDBACK_MESSAGE_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
+}
+
+const LIVE_AUTO_SWITCH_FEEDBACK_MESSAGES = new Set([
+  '上一题方向与理由核对通过，本次记为独立表现。请继续完成这道新题。',
+  '上一题方向与理由核对通过，但有已记录的帮助，记为辅导后表现。请换这道新题独立说明。',
+  '上一题的方向或理由还未完整达到要求。请核对目标概率与损失的关系，再试这道新题。',
+  '上一题理由依据暂记待核。请通过这道新题重新说明你的理由。',
+  '上一题按规则记为待复核，不作为独立依据。请完成这道新题重新核对。',
+]);
+
+const REPLAY_SUBMIT_FEEDBACK_PREFIX = '（回放评分替身，非真实模型评分，不授予掌握）程序核对';
+
+function isAutoSwitchFeedbackMessage(message: string): boolean {
+  const trimmed = message.trim();
+  if (!trimmed || isTransientStatusMessage(trimmed)) return false;
+  return (
+    LIVE_AUTO_SWITCH_FEEDBACK_MESSAGES.has(trimmed) ||
+    trimmed.startsWith(REPLAY_SUBMIT_FEEDBACK_PREFIX)
+  );
+}
+
+function previousAttemptFallbackExplanation(progressState: string | undefined): string {
+  switch (progressState) {
+    case 'independent':
+      return '上一题方向与理由核对通过，本次记为独立表现；原答与结论以服务端记录为准。';
+    case 'assisted':
+      return '上一题有已记录的帮助，记为辅导后表现；原答与结论以服务端记录为准。';
+    case 'partial':
+      return '上一题结果记为部分达到，方向或理由还未完整达到要求；原答与结论以服务端记录为准。';
+    case 'review':
+      return '上一题按规则记为待复核，不作为独立依据；原答与结论以服务端记录为准。';
+    case 'pending':
+      return '上一题评估已完成，结论记为待核；原答与结论以服务端记录为准。';
+    default:
+      return '上一题已交卷并保存，结果与原答以服务端记录为准。';
+  }
+}
+
+export function previousAttemptFeedbackText(
+  snap: GoalSnapshot,
+  attemptId: string,
+  progressState: string | undefined,
+  feedbackByAttempt: Record<string, string>,
+): string {
+  const locked = feedbackByAttempt[attemptId];
+  if (locked && locked.trim()) return locked;
+  if (isAutoSwitchFeedbackMessage(snap.message)) return snap.message;
+  return previousAttemptFallbackExplanation(progressState);
 }
 
 function draftBaselineText(task: CurrentTask, confirmedAttempt: LatestAttempt | null): string {
@@ -171,6 +239,7 @@ export class WorkbenchController {
   private busyCounter = 0;
   private windowBound = false;
   private disposed = false;
+  private previousTaskForFeedback: { goalId: string; id: string; version: number } | null = null;
 
   constructor(options: ControllerOptions = {}) {
     this.api = options.api ?? new LearningApi();
@@ -196,6 +265,7 @@ export class WorkbenchController {
       conflict: null,
       conflictRefreshing: false,
       drafts: {},
+      attemptFeedbackById: {},
       directionByTask: {},
       declaredHelpByTask: {},
       askDraft: '',
@@ -297,6 +367,7 @@ export class WorkbenchController {
     this.epoch += 1;
     this.epochAbort.abort();
     this.epochAbort = new AbortController();
+    this.previousTaskForFeedback = null;
     this.clearPollTimer();
     for (const timer of this.draftTimers.values()) clearTimeout(timer);
     this.draftTimers.clear();
@@ -351,6 +422,7 @@ export class WorkbenchController {
       unconfirmed: [],
       unconfirmedCreate: tokenChanged ? null : this.state.unconfirmedCreate,
       conflict: null,
+      attemptFeedbackById: tokenChanged ? {} : this.state.attemptFeedbackById,
       statusNote: null,
       askDraft: tokenChanged ? '' : this.state.askDraft,
       identityGeneration: tokenChanged
@@ -384,6 +456,7 @@ export class WorkbenchController {
       conflict: null,
       conflictRefreshing: false,
       drafts: {},
+      attemptFeedbackById: {},
       directionByTask: {},
       declaredHelpByTask: {},
       askDraft: '',
@@ -494,6 +567,7 @@ export class WorkbenchController {
       conflict: null,
       loadingGoal: Boolean(this.state.token),
       drafts: {},
+      attemptFeedbackById: {},
       directionByTask: {},
       declaredHelpByTask: {},
       askDraft: '',
@@ -523,6 +597,7 @@ export class WorkbenchController {
       conflict: null,
       loadingGoal: false,
       drafts: {},
+      attemptFeedbackById: {},
       directionByTask: {},
       declaredHelpByTask: {},
       askDraft: '',
@@ -645,9 +720,44 @@ export class WorkbenchController {
       }
     }
 
+    const attemptFeedbackById = { ...this.state.attemptFeedbackById };
+    const latestAttempt = snap.latest_attempt;
+    const prevTask = this.previousTaskForFeedback;
+    if (
+      task &&
+      latestAttempt &&
+      !latestAttempt.corrected &&
+      snap.progress.some((p) => p.basis.includes(latestAttempt.attempt_id)) &&
+      !snap.retryable_run
+    ) {
+      const belongsToCurrentTask =
+        latestAttempt.task_id === task.id && latestAttempt.task_version === task.version;
+      if (belongsToCurrentTask) {
+        if (
+          !snap.pending_runs.some((r) => ACTIVE_RUN_STATUSES.has(r.status)) &&
+          !isTransientStatusMessage(snap.message)
+        ) {
+          attemptFeedbackById[latestAttempt.attempt_id] = snap.message;
+        }
+      } else if (
+        prevTask &&
+        prevTask.goalId === snap.goal_id &&
+        prevTask.id === latestAttempt.task_id &&
+        prevTask.version === latestAttempt.task_version &&
+        !(latestAttempt.attempt_id in attemptFeedbackById) &&
+        isAutoSwitchFeedbackMessage(snap.message)
+      ) {
+        attemptFeedbackById[latestAttempt.attempt_id] = snap.message;
+      }
+    }
+    this.previousTaskForFeedback = task
+      ? { goalId: snap.goal_id, id: task.id, version: task.version }
+      : null;
+
     this.emit({
       snapshot: snap,
       drafts: nextDrafts,
+      attemptFeedbackById,
       directionByTask: nextDirections,
       declaredHelpByTask: nextDeclared,
     });
@@ -798,6 +908,7 @@ export class WorkbenchController {
         snapshot: null,
         unconfirmedCreate: null,
         drafts: {},
+        attemptFeedbackById: {},
         directionByTask: {},
         declaredHelpByTask: {},
         askDraft: '',
@@ -1209,7 +1320,7 @@ export class WorkbenchController {
     });
   }
 
-  async askTutor(textOverride?: string): Promise<void> {
+  async askTutor(textOverride?: string, intent?: 'advance' | 'recheck'): Promise<void> {
     const snap = this.state.snapshot;
     const text = (textOverride ?? this.state.askDraft).trim();
     if (!text) {
@@ -1221,15 +1332,27 @@ export class WorkbenchController {
       return;
     }
     const task = snap?.current_task ?? null;
+    const label =
+      intent === 'recheck' ? '请求复核新题' : intent === 'advance' ? '请求下一道新题' : '向导师提问';
     await this.sendEventInternal({
       type: 'ask',
-      payload: { text },
+      payload: intent ? { text, intent } : { text },
       taskId: task ? task.id : null,
       taskVersion: task ? task.version : null,
-      label: '向导师提问',
+      label,
       actionKey: 'event:ask',
       taskScoped: Boolean(task),
-      retryDescriptor: { kind: 'ask', label: '按最新版本重新发送这条提问', text },
+      retryDescriptor: {
+        kind: 'ask',
+        label:
+          intent === 'recheck'
+            ? '重新请求这道复核题'
+            : intent === 'advance'
+              ? '重新请求下一道新题'
+              : '按最新版本重新发送这条提问',
+        text,
+        ...(intent ? { intent } : {}),
+      },
     });
   }
 
@@ -1594,7 +1717,7 @@ export class WorkbenchController {
         }
         case 'ask': {
           const text = this.state.askDraft.trim() || retry.text;
-          await this.askTutor(text);
+          await this.askTutor(text, retry.intent);
           break;
         }
         case 'correct':
@@ -1843,12 +1966,18 @@ function retryDescriptorForBody(body: EventEnvelope): RetryDescriptor {
             ? body.payload.kind
             : 'hint',
       };
-    case 'ask':
+    case 'ask': {
+      const intent =
+        body.payload.intent === 'advance' || body.payload.intent === 'recheck'
+          ? body.payload.intent
+          : undefined;
       return {
         kind: 'ask',
         label: '重新发送提问',
         text: typeof body.payload.text === 'string' ? body.payload.text : '',
+        ...(intent ? { intent } : {}),
       };
+    }
     case 'correct':
       return {
         kind: 'correct',

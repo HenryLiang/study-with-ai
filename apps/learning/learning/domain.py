@@ -943,69 +943,133 @@ def accept_event(conn, owner_id: str, goal_id: str, body: EventIn) -> dict:
             if ask_task_id is not None and ask_task_ver is not None and task is None:
                 trows = _task_rows(conn, owner_id, goal_id, ask_task_id)
                 task = next((r for r in trows if int(r["version"]) == int(ask_task_ver)), trows[0] if trows else None)
+            ask_intent = normalized.get("intent") or "chat"
+            if ask_intent in ("advance", "recheck"):
+                if goal["status"] != "active":
+                    raise DomainError(
+                        409,
+                        "goal_not_active",
+                        {"status": goal["status"], "revision": int(goal["revision"])},
+                    )
+                if (
+                    task is None
+                    or goal["current_task_id"] is None
+                    or task["task_id"] != goal["current_task_id"]
+                    or goal["current_task_version"] is None
+                    or int(task["version"]) != int(goal["current_task_version"])
+                ):
+                    raise DomainError(
+                        409,
+                        "task_not_current",
+                        {
+                            "task_id": goal["current_task_id"],
+                            "current_task_id": goal["current_task_id"],
+                            "current_task_version": int(goal["current_task_version"]) if goal["current_task_version"] is not None else None,
+                            "revision": int(goal["revision"]),
+                        },
+                    )
             if is_live:
-                exposure_id = None
-                if task is not None:
-                    exposure_id = new_id("h")
-                    conn.execute(
-                        """
-                        INSERT INTO learning_help_exposures (
+                if ask_intent in ("advance", "recheck"):
+                    exposure_id = None
+                    message = (
+                        "复核换题请求已记录，正在安排复核题。"
+                        if ask_intent == "recheck"
+                        else "换题请求已记录，正在安排新题。"
+                    )
+                    run_kwargs = dict(
+                        task_id=ask_task_id,
+                        task_version=ask_task_ver,
+                        input_snapshot={"text": normalized["text"], "exposure_id": None, "ask_intent": ask_intent},
+                        steps=[
+                            {
+                                "name": "tutor",
+                                "status": "pending",
+                                "logical_id": _new_logical_id(goal_id, "tutor"),
+                                "attempt_ids": [],
+                            }
+                        ],
+                    )
+                else:
+                    exposure_id = None
+                    if task is not None:
+                        exposure_id = new_id("h")
+                        conn.execute(
+                            """
+                            INSERT INTO learning_help_exposures (
                             exposure_id, owner_id, goal_id, task_id, task_version,
                             condition_fingerprint, event_id, kind, origin, delivery_status
                         ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'ask', 'ask', 'requested')
                         """,
-                        (
-                            exposure_id,
-                            owner_id,
-                            goal_id,
-                            task["task_id"],
-                            task["version"],
-                            task["condition_fingerprint"],
-                            body.event_id,
-                        ),
+                            (
+                                exposure_id,
+                                owner_id,
+                                goal_id,
+                                task["task_id"],
+                                task["version"],
+                                task["condition_fingerprint"],
+                                body.event_id,
+                            ),
+                        )
+                    message = "问题已记录，正在处理。"
+                    run_kwargs = dict(
+                        task_id=ask_task_id,
+                        task_version=ask_task_ver,
+                        input_snapshot={"text": normalized["text"], "exposure_id": exposure_id},
+                        steps=[
+                            {
+                                "name": "tutor",
+                                "status": "pending",
+                                "logical_id": _new_logical_id(goal_id, "tutor"),
+                                "attempt_ids": [],
+                            }
+                        ],
                     )
-                message = "问题已记录，正在处理。"
-                run_kwargs = dict(
-                    task_id=ask_task_id,
-                    task_version=ask_task_ver,
-                    input_snapshot={"text": normalized["text"], "exposure_id": exposure_id},
-                    steps=[
-                        {
-                            "name": "tutor",
-                            "status": "pending",
-                            "logical_id": _new_logical_id(goal_id, "tutor"),
-                            "attempt_ids": [],
-                        }
-                    ],
-                )
             else:
-                if task is not None:
-                    conn.execute(
-                        """
-                        INSERT INTO learning_help_exposures (
+                if ask_intent in ("advance", "recheck"):
+                    message = (
+                        "正在安排复核新题（回放）。"
+                        if ask_intent == "recheck"
+                        else "正在安排下一道新题（回放）。"
+                    )
+                    run_kwargs = dict(
+                        task_id=ask_task_id,
+                        task_version=ask_task_ver,
+                        input_snapshot={"text": normalized["text"], "ask_intent": ask_intent},
+                        steps=[
+                            {
+                                "name": "replan_recheck" if ask_intent == "recheck" else "replan",
+                                "status": "pending",
+                            }
+                        ],
+                    )
+                else:
+                    if task is not None:
+                        conn.execute(
+                            """
+                            INSERT INTO learning_help_exposures (
                             exposure_id, owner_id, goal_id, task_id, task_version,
                             condition_fingerprint, event_id, kind, origin, delivery_status,
                             content_text, delivered_at
                         ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'ask', 'ask', 'delivered', %s, clock_timestamp())
                         """,
-                        (
-                            new_id("h"),
-                            owner_id,
-                            goal_id,
-                            task["task_id"],
-                            task["version"],
-                            task["condition_fingerprint"],
-                            body.event_id,
-                            k1.ASK_REPLAY_MESSAGE,
-                        ),
+                            (
+                                new_id("h"),
+                                owner_id,
+                                goal_id,
+                                task["task_id"],
+                                task["version"],
+                                task["condition_fingerprint"],
+                                body.event_id,
+                                k1.ASK_REPLAY_MESSAGE,
+                            ),
+                        )
+                    message = k1.ASK_REPLAY_MESSAGE
+                    run_kwargs = dict(
+                        task_id=ask_task_id,
+                        task_version=ask_task_ver,
+                        input_snapshot={"text": normalized["text"]},
+                        steps=[{"name": "reply", "status": "pending"}],
                     )
-                message = k1.ASK_REPLAY_MESSAGE
-                run_kwargs = dict(
-                    task_id=ask_task_id,
-                    task_version=ask_task_ver,
-                    input_snapshot={"text": normalized["text"]},
-                    steps=[{"name": "reply", "status": "pending"}],
-                )
 
         elif event_type == "change_goal":
             if body.task_id is not None:
@@ -1988,12 +2052,32 @@ def commit_run_step(conn, run_id: str, claim_token: str, worker_id: str) -> dict
         elif kind == "correct":
             message = "（回放）更正已生效：原答保留，相关推断已撤回，请完成当前复核题。"
         elif kind == "ask":
-            if new_task_id is None:
-                entry = _pick_next_entry(conn, owner_id, goal_id)
+            ask_intent = (run["input_snapshot"] or {}).get("ask_intent") or "chat"
+            if ask_intent in ("advance", "recheck"):
+                avoid_fp = None
+                if goal["current_task_id"] is not None and goal["current_task_version"] is not None:
+                    cur_trow = conn.execute(
+                        "SELECT condition_fingerprint FROM learning_tasks WHERE owner_id = %s AND goal_id = %s AND task_id = %s AND version = %s",
+                        (owner_id, goal_id, goal["current_task_id"], goal["current_task_version"]),
+                    ).fetchone()
+                    avoid_fp = cur_trow["condition_fingerprint"] if cur_trow else None
+                entry = _pick_next_entry(conn, owner_id, goal_id, avoid_fp)
+                purpose = "recheck" if ask_intent == "recheck" else "followup"
                 new_task_id, new_task_ver = _create_task_from_entry(
-                    conn, owner_id, goal_id, entry, "initial"
+                    conn, owner_id, goal_id, entry, purpose, source="replay"
                 )
-            message = k1.ASK_REPLAY_MESSAGE
+                new_status = "active"
+                if ask_intent == "recheck":
+                    message = "（回放）已安排一道复核新题，输入与帮助记录独立；回放仍只核对方向、理由暂缓判定，不授予掌握结论。"
+                else:
+                    message = "（回放）已安排下一道 K1 新题，输入与帮助记录独立；回放仍只核对方向、理由暂缓判定，不授予掌握结论。"
+            else:
+                if new_task_id is None:
+                    entry = _pick_next_entry(conn, owner_id, goal_id)
+                    new_task_id, new_task_ver = _create_task_from_entry(
+                        conn, owner_id, goal_id, entry, "initial"
+                    )
+                message = k1.ASK_REPLAY_MESSAGE
         elif kind == "change_goal":
             entry = _pick_next_entry(conn, owner_id, goal_id)
             new_task_id, new_task_ver = _create_task_from_entry(

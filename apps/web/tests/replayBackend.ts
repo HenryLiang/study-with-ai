@@ -27,6 +27,7 @@ interface FakeRun {
   task_id: string | null;
   task_version: number | null;
   attempt_id: string | null;
+  ask_intent?: string | null;
 }
 
 interface FakeAttempt {
@@ -88,6 +89,18 @@ const HELP_TEXT: Record<string, string> = {
 };
 
 const CONTROLS = ['direction', 'text', 'help', 'submit'];
+
+function computeHelpState(helps: FakeHelp[], declaredHelp = 'none'): string {
+  if (declaredHelp === 'external' || declaredHelp === 'external_help') return 'external';
+  if (declaredHelp === 'unknown' || helps.some((h) => h.status === 'unknown' || h.status === 'requested')) {
+    return 'unknown';
+  }
+  const kinds = Array.from(new Set(helps.filter((h) => h.status === 'delivered').map((h) => h.kind)));
+  if (kinds.length === 1) return kinds[0]!;
+  if (kinds.length > 1) return 'mixed';
+  if (declaredHelp === 'hint' || declaredHelp === 'example' || declaredHelp === 'review') return declaredHelp;
+  return 'none';
+}
 
 function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
@@ -415,6 +428,7 @@ export class ReplayBackend {
     let runKind = type;
     let taskRefId: string | null = taskId;
     let taskRefVer: number | null = taskVersion;
+    let askIntent: string | null = null;
 
     if (type === 'submit' || type === 'help') {
       if (!taskId || taskVersion === null) return this.json(422, { detail: 'invalid_request' });
@@ -448,14 +462,7 @@ export class ReplayBackend {
           return this.json(409, { detail: 'task_not_assessable', revision: goal.revision });
         }
         const declared = typeof payload.declared_help === 'string' ? payload.declared_help : 'none';
-        const helpState =
-          declared === 'external' || declared === 'external_help'
-            ? 'external'
-            : task.helps.some((h) => h.status === 'delivered')
-              ? 'hint'
-              : declared === 'unknown'
-                ? 'unknown'
-                : 'none';
+        const helpState = computeHelpState(task.helps, declared);
         attemptId = this.nextId('a');
         goal.attempts.push({
           attempt_id: attemptId,
@@ -476,7 +483,25 @@ export class ReplayBackend {
     } else if (type === 'ask') {
       const text = typeof payload.text === 'string' ? payload.text : '';
       if (!text.trim() || text.length > 4000) return this.json(422, { detail: 'invalid_request' });
-      message = '问题已记录，正在处理。';
+      const allowed = new Set(['text', 'intent']);
+      if (Object.keys(payload).some((k) => !allowed.has(k))) {
+        return this.json(422, { detail: 'invalid_request' });
+      }
+      if (
+        payload.intent !== undefined &&
+        payload.intent !== null &&
+        payload.intent !== 'advance' &&
+        payload.intent !== 'recheck'
+      ) {
+        return this.json(422, { detail: 'invalid_request' });
+      }
+      if (payload.intent === 'advance' || payload.intent === 'recheck') askIntent = payload.intent;
+      message =
+        askIntent === 'recheck'
+          ? '复核换题请求已记录，正在安排复核题。'
+          : askIntent === 'advance'
+            ? '换题请求已记录，正在安排新题。'
+            : '问题已记录，正在处理。';
     } else if (type === 'correct') {
       const attemptRef = typeof payload.attempt_id === 'string' ? payload.attempt_id : '';
       const attempt = goal.attempts.find((a) => a.attempt_id === attemptRef);
@@ -514,6 +539,7 @@ export class ReplayBackend {
       taskRefId = failed.task_id;
       taskRefVer = failed.task_version;
       attemptId = failed.attempt_id;
+      askIntent = failed.ask_intent ?? null;
       message = '已受理重试，沿用已保存的事实继续。';
     } else {
       return this.json(422, { detail: 'invalid_request' });
@@ -544,6 +570,7 @@ export class ReplayBackend {
       task_id: taskRefId,
       task_version: taskRefVer,
       attempt_id: attemptId,
+      ask_intent: askIntent,
     });
     const resp = { run_id: runId, revision: newRev };
     this.events.set(dupKey, { hash: reqHash, status: 202, body: resp });
@@ -648,6 +675,7 @@ export class ReplayBackend {
     opts: {
       classification?: 'independent' | 'assisted' | 'partial' | 'pending' | 'review';
       switchToNewTask?: boolean;
+      purpose?: string;
       message?: string;
       quote?: string | null;
     } = {},
@@ -688,7 +716,7 @@ export class ReplayBackend {
         opts.switchToNewTask ??
         (attempt.help_state !== 'none' || classification === 'review');
       if (needSwitch) {
-        this.createTask(goal, 'recheck');
+        this.createTask(goal, opts.purpose ?? (classification === 'independent' ? 'followup' : 'recheck'));
       }
     } else if (run.kind === 'help') {
       // Help content already recorded at receive; refresh message from last help of task.
@@ -696,8 +724,24 @@ export class ReplayBackend {
       const lastHelp = task?.helps[task.helps.length - 1];
       if (lastHelp?.text) goal.message = lastHelp.text;
     } else if (run.kind === 'ask') {
-      if (opts.switchToNewTask) this.createTask(goal, 'recheck', 'assessment');
-      goal.message = opts.message ?? '这是服务端导师对提问的公开讲解回复。';
+      if (run.ask_intent === 'advance' || run.ask_intent === 'recheck') {
+        const intent = run.ask_intent;
+        this.createTask(goal, intent === 'recheck' ? 'recheck' : 'followup', 'assessment');
+        goal.message =
+          opts.message ??
+          (intent === 'recheck'
+            ? '已为你换了一道复核题，输入与帮助记录独立；请判断方向并说明理由。'
+            : '已为你换了一道新的练习（巩固练习），输入与帮助记录独立；请判断方向并说明理由。');
+      } else {
+        if (opts.switchToNewTask) {
+          this.createTask(goal, opts.purpose ?? 'recheck', 'assessment');
+        }
+        goal.message = opts.message ?? '这是服务端导师对提问的公开讲解回复。';
+        if (!opts.switchToNewTask) {
+          const task = goal.tasks.find((t) => t.id === goal.current_task_id);
+          task?.helps.push({ kind: 'ask', status: 'delivered', text: goal.message });
+        }
+      }
     } else if (run.kind === 'pause') {
       goal.status = 'paused';
       goal.message = '已暂停。当前任务、草稿与停点已保存。';
@@ -796,7 +840,7 @@ export class ReplayBackend {
             task_version: task.version,
             purpose: task.purpose,
             mode: goal.mode,
-            help_state: task.helps.length > 0 ? 'hint' : 'none',
+            help_state: computeHelpState(task.helps, 'none'),
             helps: task.helps.map((h) => ({ ...h })),
             draft_revision: draft?.draft_revision ?? 0,
             draft: draft?.text ?? '',

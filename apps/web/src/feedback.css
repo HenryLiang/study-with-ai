@@ -1,0 +1,62 @@
+.previous-feedback {
+  margin-block: 0 16px;
+  border: 1px solid #cfe2d4;
+  background: #edf6ef;
+  min-inline-size: 0;
+}
+
+.previous-feedback-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.previous-feedback-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.5;
+  color: #214e3b;
+}
+
+.previous-feedback-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.previous-feedback-body {
+  min-inline-size: 0;
+}
+
+.previous-feedback-message {
+  margin-block: 8px 10px;
+  color: #1f4b38;
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.previous-feedback-meta {
+  margin-block: 0 8px;
+  color: #3f6352;
+}
+
+.previous-feedback-quote {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.7);
+  color: #315e4e;
+}
+
+.previous-feedback-answer {
+  margin: 0;
+  color: #355244;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}

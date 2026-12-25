@@ -30,6 +30,7 @@
 |按[事件契约](../../docs/engineering/first-loop/contracts.md)保存草稿、暂停和继续|草稿初始版本为 0。重启后用原凭据读取同一目标，核对题号、草稿文本与版本|
 |交卷后查看 latest_attempt，再发送 correct|使用本人最近一次提交的 attempt_id。已记录的原答保留，过期结果不能覆盖更正|
 |运行失败后重新读取目标快照|retryable_run 提供当前可恢复的运行编号，用快照中的 revision 和该编号提交 retry。若已接受新的学习事件，旧失败运行不再支持重试|
+|结果页换题或复核（`ask` + 可选 `intent`）|`ask` 载荷除 `text` 外接受可选 `intent: "advance"` 或 `"recheck"`（缺省为普通答疑，严格拒绝其他额外键与非法值；`change_goal` 不接受 `intent`）。普通答疑保留原帮助暴露与模型/回放答疑流程；显式 `intent` 是用户点击结果页换题入口，不新增 `learning_help_exposures`：`recheck` 产出 `purpose=recheck` 复核题，`advance` 产出 `purpose=followup` 练习，新题草稿为空、`help_state` 为 `none`。Replay 由回放执行器按目标内未见变式分配；Live 直接从已核 `k1.CATALOG` 选未见过变式（优先换方向）提交，不调用模型；无未见过变式时沿用 `no_unseen_variant` 待复核保持。暂停目标返回 409 `goal_not_active`，任务或版本不符返回 409，跨身份返回 404，幂等键与 `retry` 规则不变|
 
 每次新操作使用新的 event_id，网络重试沿用原请求。只读请求不会执行作业。进程中断后等租约到期再启动执行器，或让常驻执行器自动接管。[端到端验收](tests/test_http_smoke.py)会在独立测试空间启动真实 HTTP 服务和子进程，用完自动退出。
 
@@ -84,6 +85,6 @@ Kimi Flash 的产品权限与可用性确认后，可在同样的隔离测试环
 
 ## 离线验收
 
-在本目录运行 `uv run --locked python -B -m unittest discover -s tests -v`。必须检查专用测试库已配置且 PostgreSQL 集成项未跳过。当前完整回归为 **216 项**，包含被取代 `ask` 的首次独立作答、同指纹扩散、运行中迟到交付及 004 历史数据清理。仅运行原有的 SQLite 测试可用 `python3.12 -B -m unittest discover -s tests -p test_gateway.py`。测试使用模拟传输和虚构记录。评估线上能力前，需单独核实账户模型可用性、实际回执、价格时段和账单。
+在本目录运行 `uv run --locked python -B -m unittest discover -s tests -v`。必须检查专用测试库已配置且 PostgreSQL 集成项未跳过。当前完整回归为 **222 项**（原 216 项 + 新增 [test_workbench_advance_intent.py](tests/test_workbench_advance_intent.py) 6 项），包含被取代 `ask` 的首次独立作答、同指纹扩散、运行中迟到交付、004 历史数据清理以及显式 `ask` 换题/复核 `intent` 的无曝光推进、零模型调用、分类一致、幂等/版本/暂停/归属守卫与目录耗尽保持。仅运行原有的 SQLite 测试可用 `python3.12 -B -m unittest discover -s tests -p test_gateway.py`。测试使用模拟传输和虚构记录。评估线上能力前，需单独核实账户模型可用性、实际回执、价格时段和账单。
 
 新增供应商时从[适配器定义](llm_gateway/providers.py)开始，明确请求构造、支持的模型与费率，补齐[用量校验与定价](llm_gateway/pricing.py)及[跨供应商测试](tests/test_gateway.py)。[账本](llm_gateway/ledger.py)只接收规范化字段。

@@ -87,6 +87,8 @@ export function helpStateLabel(state: string): string {
       return '已查看示例';
     case 'review':
       return '已查看回顾';
+    case 'ask':
+      return '已记录答疑帮助';
     case 'mixed':
       return '已使用多种帮助';
     case 'external':

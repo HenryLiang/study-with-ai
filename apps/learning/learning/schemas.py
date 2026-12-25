@@ -89,6 +89,16 @@ class TextEventPayload(StrictModel):
         return _check_clean(v)
 
 
+class AskPayload(StrictModel):
+    text: TextStr
+    intent: Optional[Literal["advance", "recheck"]] = None
+
+    @field_validator("text")
+    @classmethod
+    def clean_text(cls, v):
+        return _check_clean(v)
+
+
 class CorrectPayload(StrictModel):
     attempt_id: ShortId
     reason: ReasonStr
@@ -134,7 +144,7 @@ class RetryPayload(StrictModel):
 PAYLOAD_MODELS = {
     "submit": SubmitPayload,
     "help": HelpPayload,
-    "ask": TextEventPayload,
+    "ask": AskPayload,
     "change_goal": TextEventPayload,
     "correct": CorrectPayload,
     "pause": StopPointPayload,
