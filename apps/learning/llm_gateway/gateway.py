@@ -19,12 +19,25 @@ from .errors import (
     MissingUsageError,
     ProviderHTTPError,
     ProviderTimeoutError,
+    ProviderUnavailableError,
     TransportError,
     UnknownProviderError,
 )
 from .ledger import STATUS_FAILED, STATUS_SUCCEEDED, SQLiteLedger, to_utc_iso, utc_now_iso
+from .model_policy import (
+    KIMI_FLASH_UNAVAILABLE_CODE,
+    KIMI_PROVIDER,
+    PROVIDER_API_KEY_ENV,
+    flash_model_for,
+    kimi_flash_unavailable_reason,
+)
 from .pricing import CostBreakdown, UsageBreakdown, UsageValidationError
-from .providers import DEFAULT_PROVIDERS, ProviderSpec, register_provider
+from .providers import (
+    DEFAULT_PROVIDERS,
+    OFFICIAL_KIMI_SPEC,
+    ProviderSpec,
+    register_provider,
+)
 
 DEFAULT_TIMEOUT = 60.0
 
@@ -90,14 +103,14 @@ class ChatResult:
     status: str
     response: dict[str, Any] = field(repr=False)
     usage: UsageBreakdown
-    costs: CostBreakdown
-    total_cost_nano: int
+    costs: CostBreakdown | None
+    total_cost_nano: int | None
     latency_ms: int
     price_version: str
     price_tier: str
 
     @property
-    def cost_nano(self) -> int:
+    def cost_nano(self) -> int | None:
         return self.total_cost_nano
 
     def __getitem__(self, key: str) -> Any:
@@ -207,6 +220,8 @@ class Gateway:
         spec = self._providers.get(provider)
         if spec is None:
             raise UnknownProviderError(f"unknown provider: {provider}")
+        if provider == KIMI_PROVIDER and spec is not OFFICIAL_KIMI_SPEC:
+            raise ValueError("kimi requires the official built-in adapter; overriding it is not allowed")
         _require_id(user_id, "user_id")
         _require_id(purpose, "purpose", max_len=100)
         _require_id(logical_id, "logical_id")
@@ -219,10 +234,19 @@ class Gateway:
         if isinstance(eff_timeout, bool) or not isinstance(eff_timeout, (int, float)) or not math.isfinite(eff_timeout) or eff_timeout <= 0:
             raise ValueError("timeout must be a positive finite number")
 
+        model_name = flash_model_for(provider) or spec.model
         price_tier = spec.resolve_tier(tier, cache_ttl)
-        payload = spec.build_payload(spec.model, messages, extra_body, price_tier)
-        if not isinstance(payload, dict) or payload.get("model") != spec.model or payload.get("stream") is not False:
-            raise ValueError("request payload must use the registered model and non-streaming mode")
+        payload = spec.build_payload(model_name, messages, extra_body, price_tier)
+        if not isinstance(payload, dict) or payload.get("model") != model_name or payload.get("stream") is not False:
+            raise ValueError("request payload must use the policy model and non-streaming mode")
+
+        env_map = self._env if self._env is not None else os.environ
+        if provider == KIMI_PROVIDER:
+            unavailable_reason = kimi_flash_unavailable_reason(env_map, require_api_key=True)
+            if unavailable_reason is not None:
+                raise ProviderUnavailableError(
+                    provider, attempt_id, KIMI_FLASH_UNAVAILABLE_CODE, unavailable_reason
+                )
 
         self._ledger.reserve(
             attempt_id=attempt_id,
@@ -230,7 +254,7 @@ class Gateway:
             user_id=user_id,
             provider=provider,
             purpose=purpose,
-            request_model=spec.model,
+            request_model=model_name,
             price_version=spec.price_version,
             price_tier=price_tier,
             created_at=self._now_iso(),
@@ -240,8 +264,8 @@ class Gateway:
         def elapsed_ms() -> int:
             return max(0, int(round((time.monotonic() - start_mono) * 1000)))
 
-        env_map = self._env if self._env is not None else os.environ
-        api_key = env_map.get(spec.api_key_env)
+        key_env = PROVIDER_API_KEY_ENV.get(provider, spec.api_key_env)
+        api_key = env_map.get(key_env)
         if not api_key or not isinstance(api_key, str):
             self._ledger.finalize(
                 attempt_id,
@@ -389,14 +413,14 @@ class Gateway:
             attempt_id=attempt_id,
             logical_id=logical_id,
             provider=provider,
-            model=spec.model,
+            model=model_name,
             response_model=response_model,
             response_id=response_id,
             status=STATUS_SUCCEEDED,
             response=parsed,
             usage=breakdown,
             costs=costs,
-            total_cost_nano=costs.total_cost_nano,
+            total_cost_nano=costs.total_cost_nano if costs is not None else None,
             latency_ms=latency_ms,
             price_version=spec.price_version,
             price_tier=price_tier,

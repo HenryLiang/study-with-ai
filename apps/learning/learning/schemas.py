@@ -250,6 +250,7 @@ class ProgressItemOut(OutModel):
     skill: str
     state: str
     basis: list[str] = Field(default_factory=list)
+    quote: Optional[str] = None
 
 
 class PendingRunOut(OutModel):

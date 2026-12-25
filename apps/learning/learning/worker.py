@@ -79,11 +79,35 @@ def _pure_replay_plan(ctx: dict) -> dict:
     return {"run_id": run["run_id"], "kind": run["kind"], "mode": "replay"}
 
 
-def process_claimed_run(dsn: str, run_id: str, claim_token: str, worker_id: str, settings: _Settings) -> str:
+def process_claimed_run(
+    dsn: str,
+    run_id: str,
+    claim_token: str,
+    worker_id: str,
+    settings: _Settings,
+    *,
+    transport=None,
+    env=None,
+    models_factory=None,
+) -> str:
     with db.reader(dsn) as conn:
         ctx = domain.load_compute_context(conn, run_id)
     if ctx is None or ctx["run"]["status"] != "running":
         return "skipped"
+
+    if ctx.get("goal") and ctx["goal"].get("mode") == "live":
+        from . import live_runtime
+
+        return live_runtime.process_live_claimed_run(
+            dsn,
+            run_id,
+            claim_token,
+            worker_id,
+            settings,
+            transport=transport,
+            env=env,
+            models_factory=models_factory,
+        )
 
     plan = _pure_replay_plan(ctx)
 
@@ -118,15 +142,33 @@ def process_claimed_run(dsn: str, run_id: str, claim_token: str, worker_id: str,
     return result["outcome"]
 
 
-def run_batch(dsn: str, worker_id: str, settings: _Settings, stop_event: threading.Event | None = None) -> tuple[int, dict[str, int]]:
+def run_batch(
+    dsn: str,
+    worker_id: str,
+    settings: _Settings,
+    stop_event: threading.Event | None = None,
+    *,
+    transport=None,
+    env=None,
+    models_factory=None,
+) -> tuple[int, dict[str, int]]:
+    live_env = (os.environ if env is None else env).get("LEARNING_MODE") == "live"
+    limit = 1 if live_env else max(1, settings.batch_size)
     with db.transaction(dsn) as conn:
         claimed = domain.claim_runs(
-            conn, worker_id, settings.lease_seconds, limit=settings.batch_size
+            conn, worker_id, settings.lease_seconds, limit=limit
         )
     outcomes: dict[str, int] = {}
     for item in claimed:
         outcome = process_claimed_run(
-            dsn, item["run_id"], item["lease_token"], worker_id, settings
+            dsn,
+            item["run_id"],
+            item["lease_token"],
+            worker_id,
+            settings,
+            transport=transport,
+            env=env,
+            models_factory=models_factory,
         )
         outcomes[outcome] = outcomes.get(outcome, 0) + 1
         if stop_event is not None and stop_event.is_set():
@@ -134,13 +176,25 @@ def run_batch(dsn: str, worker_id: str, settings: _Settings, stop_event: threadi
     return len(claimed), outcomes
 
 
-def run_once(dsn: str, lease_seconds: float = 15.0, max_runs: int = 1000) -> dict:
+def run_once(
+    dsn: str,
+    lease_seconds: float = 15.0,
+    max_runs: int = 1000,
+    *,
+    transport=None,
+    env=None,
+    models_factory=None,
+) -> dict:
     worker_id = new_id("w")
     settings = settings_from_env(lease_seconds)
+    if (os.environ if env is None else env).get("LEARNING_MODE") == "live":
+        settings.batch_size = 1
     total = 0
     totals: dict[str, int] = {}
     while total < max_runs:
-        claimed_n, outcomes = run_batch(dsn, worker_id, settings)
+        claimed_n, outcomes = run_batch(
+            dsn, worker_id, settings, transport=transport, env=env, models_factory=models_factory
+        )
         if claimed_n == 0:
             break
         total += claimed_n
@@ -149,11 +203,23 @@ def run_once(dsn: str, lease_seconds: float = 15.0, max_runs: int = 1000) -> dic
     return {"claimed": total, "outcomes": totals}
 
 
-def run_forever(dsn: str, settings: _Settings, stop_event: threading.Event) -> int:
+def run_forever(
+    dsn: str,
+    settings: _Settings,
+    stop_event: threading.Event,
+    *,
+    transport=None,
+    env=None,
+    models_factory=None,
+) -> int:
     worker_id = new_id("w")
+    if (os.environ if env is None else env).get("LEARNING_MODE") == "live":
+        settings.batch_size = 1
     while not stop_event.is_set():
         try:
-            claimed_n, _ = run_batch(dsn, worker_id, settings, stop_event)
+            claimed_n, _ = run_batch(
+                dsn, worker_id, settings, stop_event, transport=transport, env=env, models_factory=models_factory
+            )
         except Exception as exc:
             print(f"worker batch error ({type(exc).__name__})", file=sys.stderr, flush=True)
             claimed_n = 0

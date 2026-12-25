@@ -11,6 +11,7 @@ import threading
 import time
 import unittest
 import urllib.error
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -18,6 +19,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from llm_gateway import (  # noqa: E402
+    KIMI_FLASH_PRICE_VERSION,
+    KIMI_SPEC,
     MAX_TOKENS,
     PRICE_VERSION,
     AttemptAlreadyFinalizedError,
@@ -32,6 +35,7 @@ from llm_gateway import (  # noqa: E402
     ProviderHTTPError,
     ProviderSpec,
     ProviderTimeoutError,
+    ProviderUnavailableError,
     SQLiteLedger,
     TransportError,
     UnknownProviderError,
@@ -39,12 +43,24 @@ from llm_gateway import (  # noqa: E402
     UsageError,
 )
 from llm_gateway.gateway import _NoRedirectHandler  # noqa: E402
-from llm_gateway.ledger import _SUMMARY_BY_PROVIDER_SELECT  # noqa: E402
-from llm_gateway.pricing import CostBreakdown, UsageBreakdown  # noqa: E402
+from llm_gateway.ledger import _SUMMARY_BY_PROVIDER_SELECT, to_utc_iso  # noqa: E402
+from llm_gateway.providers import DEFAULT_PROVIDERS, OFFICIAL_KIMI_SPEC  # noqa: E402
+from llm_gateway.pricing import (  # noqa: E402
+    CostBreakdown,
+    UsageBreakdown,
+    parse_kimi_flash_usage,
+    parse_kimi_usage,
+)  # noqa: E402
 
 FAKE_DS_KEY = "sk-test-FAKE-DS-KEY-111111"
 FAKE_KIMI_KEY = "sk-test-FAKE-KIMI-KEY-222222"
-TEST_ENV = {"DEEPSEEK_API_KEY": FAKE_DS_KEY, "MOONSHOT_API_KEY": FAKE_KIMI_KEY}
+FAKE_KIMI_PRODUCT_KEY = "sk-test-FAKE-KIMI-PRODUCT-KEY-333333"
+TEST_ENV = {
+    "DEEPSEEK_API_KEY": FAKE_DS_KEY,
+    "MOONSHOT_PRODUCT_API_KEY": FAKE_KIMI_PRODUCT_KEY,
+    "KIMI_FLASH_API_ENABLED": "1",
+    "MOONSHOT_API_KEY": FAKE_KIMI_KEY,
+}
 
 MSGS = [{"role": "user", "content": "hello"}]
 
@@ -116,6 +132,49 @@ def kimi_usage(p=100, c=50, cached=None, write=None, reasoning=None, safety=None
     if cd:
         u["completion_tokens_details"] = cd
     return u
+
+
+def seed_historical_kimi_pro_row(
+    ledger,
+    *,
+    attempt_id: str,
+    logical_id: str,
+    user_id: str,
+    usage: dict,
+    tier: str,
+    created_at: datetime | str,
+    finished_at: datetime | str | None = None,
+    response_id: str | None = None,
+    price_tier_label: str | None = None,
+) -> dict:
+    """Offline-only historical Kimi K3.1 Pro ledger record (never via Gateway)."""
+    u_b, u_c = parse_kimi_usage(usage, tier)
+    ledger.reserve(
+        attempt_id=attempt_id,
+        logical_id=logical_id,
+        user_id=user_id,
+        provider="kimi",
+        purpose="tutor",
+        request_model="kimi-k3.1-pro",
+        price_version=PRICE_VERSION,
+        price_tier=price_tier_label or tier,
+        created_at=to_utc_iso(created_at),
+    )
+    ledger.finalize(
+        attempt_id,
+        status="succeeded",
+        error_code=None,
+        http_status=200,
+        response_model="kimi-k3.1-pro",
+        response_id=response_id or f"hist-{attempt_id}",
+        latency_ms=12,
+        finished_at=to_utc_iso(finished_at or created_at),
+        usage=u_b,
+        costs=u_c,
+    )
+    row = ledger.get_attempt(attempt_id)
+    assert row is not None
+    return row
 
 
 def ok_body(usage, *, content="assistant-text", model="deepseek-flash", resp_id="chatcmpl-1", extra_msg=None):
@@ -218,21 +277,24 @@ class RequestConstructionTests(GatewayTestBase):
 
     def test_kimi_request_cache_options_5m_and_1h(self):
         t = FakeTransport()
-        t.push(200, ok_body(kimi_usage(cached=10), model="kimi-k3.1-pro-0905"))
-        t.push(200, ok_body(kimi_usage(cached=10, write=5), model="kimi-k3.1-pro-0905"))
+        t.push(200, ok_body(kimi_usage(cached=10), model="kimi-k3.2-flash"))
+        t.push(200, ok_body(kimi_usage(cached=10, write=5), model="kimi-k3.2-flash"))
         gw = self.make_gw(t, timeout=30.0)
         gw.chat("u1", "kimi", "tutor", "log-a", "att-a", MSGS)
         gw.chat("u1", "kimi", "tutor", "log-b", "att-b", MSGS, cache_ttl="1h")
 
         self.assertEqual(t.calls[0].url, "https://api.moonshot.cn/v1/chat/completions")
-        self.assertEqual(t.calls[0].headers["Authorization"], f"Bearer {FAKE_KIMI_KEY}")
-        self.assertEqual(t.calls[0].payload["model"], "kimi-k3.1-pro")
+        self.assertEqual(t.calls[0].headers["Authorization"], f"Bearer {FAKE_KIMI_PRODUCT_KEY}")
+        self.assertEqual(t.calls[0].payload["model"], "kimi-k3.2-flash")
+        self.assertEqual(t.calls[1].payload["model"], "kimi-k3.2-flash")
         self.assertIs(t.calls[0].payload["stream"], False)
         self.assertEqual(t.calls[0].payload["prompt_cache_options"], {"mode": "implicit", "ttl": "5m"})
         self.assertEqual(t.calls[1].payload["prompt_cache_options"], {"mode": "implicit", "ttl": "1h"})
         self.assertEqual(t.calls[0].timeout, 30.0)
         self.assertEqual(gw.ledger.get_attempt("att-a")["price_tier"], "5m")
         self.assertEqual(gw.ledger.get_attempt("att-b")["price_tier"], "1h")
+        self.assertEqual(gw.ledger.get_attempt("att-a")["request_model"], "kimi-k3.2-flash")
+        self.assertEqual(gw.ledger.get_attempt("att-a")["price_version"], KIMI_FLASH_PRICE_VERSION)
 
     def test_default_env_lookup_used_only_at_send_time(self):
         t = FakeTransport()
@@ -253,6 +315,7 @@ class ExtraBodyGuardTests(GatewayTestBase):
             ("kimi", {"prompt_cache_options": {"mode": "explicit", "ttl": "5m"}}, {"cache_ttl": "1h"}),
             ("deepseek", {"prompt_cache_options": {"ttl": "1h"}}, {"tier": "peak"}),
             ("kimi", {"model": "kimi-k3-other-model"}, {}),
+            ("kimi", {"model": "kimi-k3.1-pro"}, {}),
             ("deepseek", {"model": "deepseek-other"}, {"tier": "peak"}),
             ("kimi", {"stream": True}, {}),
             ("kimi", {"provider": "other"}, {}),
@@ -271,9 +334,10 @@ class ExtraBodyGuardTests(GatewayTestBase):
         self.assertEqual(gw.get_user_attempts("u1"), [])
 
         # Allowed tuning parameters still pass and never alter the resolved cache tier.
-        t.push(200, ok_body(kimi_usage(cached=0), model="kimi-k3.1-pro"))
+        t.push(200, ok_body(kimi_usage(cached=0), model="kimi-k3.2-flash"))
         gw.chat("u1", "kimi", "p", "lg-ok", "eb-ok", MSGS, cache_ttl="1h",
                 extra_body={"temperature": 0.3, "max_tokens": 256})
+        self.assertEqual(t.calls[0].payload["model"], "kimi-k3.2-flash")
         self.assertEqual(t.calls[0].payload["prompt_cache_options"], {"mode": "implicit", "ttl": "1h"})
         self.assertEqual(t.calls[0].payload["temperature"], 0.3)
         self.assertEqual(gw.ledger.get_attempt("eb-ok")["price_tier"], "1h")
@@ -428,37 +492,196 @@ class PricingAndUsageTests(GatewayTestBase):
                 self.assertEqual(s["total_cost_nano"], 0)
                 self.assertEqual(len(t.calls), 1)
 
-    def test_kimi_cache_pricing_5m_1h_and_omitted_defaults(self):
+    def test_kimi_historical_cache_pricing_5m_1h_and_omitted_defaults_offline_parser(self):
+        # Historical Kimi K3.1 Pro pricing verified purely offline on parse_kimi_usage.
+        u_full = kimi_usage(p=100, c=50, cached=40, write=20, reasoning=30)
+        u_5 = parse_kimi_usage(u_full, "5m")
+        u_1 = parse_kimi_usage(u_full, "1h")
+        b5, c5 = u_5
+        b1, c1 = u_1
+
+        # 5m: uncached=40, read=40, write=20, output=50
+        self.assertEqual(b5.uncached_tokens, 40)
+        self.assertEqual(c5.cost_uncached_nano, 40 * 13000)
+        self.assertEqual(c5.cost_cache_read_nano, 40 * 1300)
+        self.assertEqual(c5.cost_cache_write_nano, 20 * 13000)
+        self.assertEqual(c5.cost_output_nano, 50 * 68000)
+        self.assertEqual(c5.total_cost_nano, 520000 + 52000 + 260000 + 3400000)
+        self.assertIsNone(b5.safety_tokens)
+
+        # 1h: write rate doubles 13 -> 26
+        self.assertEqual(c1.total_cost_nano, 520000 + 52000 + 20 * 26000 + 3400000)
+        self.assertEqual(c1.total_cost_nano - c5.total_cost_nano, 20 * (26000 - 13000))
+
+        u_op = kimi_usage(p=100, c=20, cached=25)
+        b_op, c_op = parse_kimi_usage(u_op, "5m")
+        self.assertEqual((b_op.uncached_tokens, b_op.cache_write_tokens), (75, 0))
+        self.assertEqual(c_op.total_cost_nano, 75 * 13000 + 25 * 1300 + 20 * 68000)
+
+        u_oa = kimi_usage(p=100, c=20, include_details=False)
+        b_oa, _ = parse_kimi_usage(u_oa, "5m")
+        self.assertEqual((b_oa.uncached_tokens, b_oa.cache_read_tokens), (100, 0))
+
+        # Flash uses identical usage normalization but never Pro prices.
+        for raw in (u_full, u_op, u_oa):
+            fb, fc = parse_kimi_flash_usage(raw, "1h")
+            pb, _ = parse_kimi_usage(raw, "1h")
+            self.assertEqual(fb.as_dict(), pb.as_dict())
+            self.assertIsNone(fc)
+
+    def test_kimi_flash_cache_options_usage_recorded_cost_unknown(self):
         t = FakeTransport()
-        t.push(200, ok_body(kimi_usage(p=100, c=50, cached=40, write=20, reasoning=30), model="kimi-k3.1-pro"))
-        t.push(200, ok_body(kimi_usage(p=100, c=50, cached=40, write=20, reasoning=30), model="kimi-k3.1-pro"))
-        t.push(200, ok_body(kimi_usage(p=100, c=20, cached=25), model="kimi-k3.1-pro"))
-        t.push(200, ok_body(kimi_usage(p=100, c=20, include_details=False), model="kimi-k3.1-pro"))
+        t.push(200, ok_body(kimi_usage(p=100, c=50, cached=40, write=20, reasoning=30), model="kimi-k3.2-flash"))
+        t.push(200, ok_body(kimi_usage(p=100, c=50, cached=40, write=20), model="kimi-k3.2-flash"))
         gw = self.make_gw(t)
         r5 = gw.chat("u1", "kimi", "p", "l1", "k1", MSGS, cache_ttl="5m")
         r1 = gw.chat("u1", "kimi", "p", "l2", "k2", MSGS, cache_ttl="1h")
-        r_omit_partial = gw.chat("u1", "kimi", "p", "l3", "k3", MSGS)
-        r_omit_all = gw.chat("u1", "kimi", "p", "l4", "k4", MSGS)
+        self.assertIsNone(r5.costs)
+        self.assertIsNone(r5.total_cost_nano)
+        self.assertIsNone(r5.cost_nano)
+        self.assertEqual(r5.price_version, KIMI_FLASH_PRICE_VERSION)
+        self.assertEqual(r5.price_tier, "5m")
+        self.assertEqual(r1.price_tier, "1h")
+        self.assertIsNone(r1.total_cost_nano)
+        for r in (r5, r1):
+            self.assertEqual(r.usage.prompt_tokens, 100)
+            self.assertEqual(r.usage.uncached_tokens, 40)
+            self.assertEqual(r.usage.cache_read_tokens, 40)
+            self.assertEqual(r.usage.cache_write_tokens, 20)
+            self.assertEqual(r.usage.completion_tokens, 50)
+        self.assertEqual(gw.get_user_summary("u1")["unknown_count"], 2)
 
-        # 5m: uncached=40, read=40, write=20, output=50
-        self.assertEqual(r5.usage.uncached_tokens, 40)
-        self.assertEqual(r5.costs.cost_uncached_nano, 40 * 13000)
-        self.assertEqual(r5.costs.cost_cache_read_nano, 40 * 1300)
-        self.assertEqual(r5.costs.cost_cache_write_nano, 20 * 13000)
-        self.assertEqual(r5.costs.cost_output_nano, 50 * 68000)
-        self.assertEqual(r5.total_cost_nano, 520000 + 52000 + 260000 + 3400000)
-        self.assertIsNone(r5.usage.safety_tokens)
+    def test_kimi_top_level_cached_tokens_and_both_equal_exact_cost(self):
+        top_only_no_details = kimi_usage(p=100, c=50, include_details=False)
+        top_only_no_details["cached_tokens"] = 40
 
-        # 1h: write rate doubles 13 -> 26
-        self.assertEqual(r1.total_cost_nano, 520000 + 52000 + 20 * 26000 + 3400000)
-        self.assertEqual(r1.total_cost_nano - r5.total_cost_nano, 20 * (26000 - 13000))
+        top_only_with_details = kimi_usage(p=200, c=50, write=20)
+        top_only_with_details["cached_tokens"] = 30
+        top_only_with_details["cache_write_tokens"] = 99
 
-        # omitted write -> 0; uncached = 100 - 25 = 75
-        self.assertEqual((r_omit_partial.usage.uncached_tokens, r_omit_partial.usage.cache_write_tokens), (75, 0))
-        self.assertEqual(r_omit_partial.total_cost_nano, 75 * 13000 + 25 * 1300 + 20 * 68000)
+        both_equal = kimi_usage(p=200, c=50, cached=40, write=10)
+        both_equal["cached_tokens"] = 40
 
-        # all cache details omitted -> read=0, write=0, uncached=100
-        self.assertEqual((r_omit_all.usage.uncached_tokens, r_omit_all.usage.cache_read_tokens), (100, 0))
+        top_write_ignored = kimi_usage(p=100, c=10, include_details=False)
+        top_write_ignored["cached_tokens"] = 20
+        top_write_ignored["cache_write_tokens"] = 50
+
+        raw_cases = (top_only_no_details, top_only_with_details, both_equal, top_write_ignored)
+        cases = [
+            # (attempt_id, cache_ttl, p, uncached, read, write, c, total_tokens,
+            #  c_uncached, c_read, c_write, c_output, total_cost)
+            ("km-top-0", "5m", 100, 60, 40, 0, 50, 150, 780_000, 52_000, 0, 3_400_000, 4_232_000),
+            ("km-top-1", "1h", 200, 150, 30, 20, 50, 250, 1_950_000, 39_000, 520_000, 3_400_000, 5_909_000),
+            ("km-top-2", "5m", 200, 150, 40, 10, 50, 250, 1_950_000, 52_000, 130_000, 3_400_000, 5_532_000),
+            ("km-top-3", "5m", 100, 80, 20, 0, 10, 110, 1_040_000, 26_000, 0, 680_000, 1_746_000),
+        ]
+        # Historical Pro exact cost tuples verified offline via parse_kimi_usage.
+        for raw_u, case in zip(raw_cases, cases):
+            ttl = case[1]
+            _, costs = parse_kimi_usage(raw_u, ttl)
+            self.assertEqual(
+                (costs.cost_uncached_nano, costs.cost_cache_read_nano, costs.cost_cache_write_nano,
+                 costs.cost_output_nano, costs.total_cost_nano),
+                case[8:13],
+            )
+
+        t = FakeTransport()
+        for i, u in enumerate(raw_cases):
+            t.push(200, ok_body(u, model="kimi-k3.2-flash", resp_id=f"km-top-{i}"))
+        gw = self.make_gw(t)
+
+        for case in cases:
+            aid, ttl, p, uncached, read, write, c, t_tokens = case[:8]
+            with self.subTest(aid=aid):
+                res = gw.chat("u1", "kimi", "p", f"log-{aid}", aid, MSGS, cache_ttl=ttl)
+                self.assertEqual(
+                    (res.usage.prompt_tokens, res.usage.uncached_tokens, res.usage.cache_read_tokens,
+                     res.usage.cache_write_tokens, res.usage.completion_tokens, res.usage.total_tokens),
+                    (p, uncached, read, write, c, t_tokens),
+                )
+                self.assertIsNone(res.costs)
+                self.assertIsNone(res.total_cost_nano)
+                row = gw.ledger.get_attempt(aid)
+                self.assertEqual(row["status"], "succeeded")
+                self.assertEqual(row["cache_read_tokens"], read)
+                self.assertEqual(row["cache_write_tokens"], write)
+                self.assertIsNone(row["total_cost_nano"])
+
+        self.assertEqual(len(t.calls), 4)
+        summary = gw.get_user_summary("u1")
+        self.assertEqual(
+            (summary["calls"], summary["unknown_count"], summary["prompt_tokens"],
+             summary["uncached_tokens"], summary["cache_read_tokens"], summary["cache_write_tokens"],
+             summary["total_cost_nano"]),
+            (4, 4, 600, 440, 130, 30, 0),
+        )
+
+    def test_kimi_cached_tokens_conflict_and_over_prompt_unknown_in_ledger(self):
+        conflict_40_30 = kimi_usage(p=100, c=10, cached=30)
+        conflict_40_30["cached_tokens"] = 40
+        conflict_0_40 = kimi_usage(p=100, c=10, cached=40)
+        conflict_0_40["cached_tokens"] = 0
+        conflict_40_0 = kimi_usage(p=100, c=10, cached=0)
+        conflict_40_0["cached_tokens"] = 40
+
+        equal_but_over = kimi_usage(p=100, c=10, cached=60, write=50)
+        equal_but_over["cached_tokens"] = 60
+
+        top_only_over = kimi_usage(p=100, c=10, include_details=False)
+        top_only_over["cached_tokens"] = 101
+
+        top_and_write_over = kimi_usage(p=100, c=10, write=30)
+        top_and_write_over["cached_tokens"] = 80
+
+        bad_cases = [conflict_40_30, conflict_0_40, conflict_40_0, equal_but_over, top_only_over, top_and_write_over]
+        t = FakeTransport()
+        for i, u in enumerate(bad_cases):
+            t.push(200, ok_body(u, model="kimi-k3.1-pro", resp_id=f"km-bad-{i}"))
+        gw = self.make_gw(t)
+
+        for i in range(len(bad_cases)):
+            aid = f"km-bad-{i}"
+            with self.subTest(aid=aid), self.assertRaises(InvalidUsageError):
+                gw.chat("u1", "kimi", "p", f"log-{i}", aid, MSGS, cache_ttl="5m")
+            row = gw.ledger.get_attempt(aid)
+            self.assertEqual((row["status"], row["error_code"]), ("failed", "invalid_usage"))
+            self.assertIsNone(row["total_cost_nano"])
+            self.assertIsNone(row["cost_uncached_nano"])
+            self.assertIsNone(row["prompt_tokens"])
+            self.assertIsNone(row["cache_read_tokens"])
+            self.assertEqual(row["response_id"], f"km-bad-{i}")
+
+        self.assertEqual(len(t.calls), len(bad_cases))
+        summary = gw.get_user_summary("u1")
+        self.assertEqual(
+            (summary["calls"], summary["unknown_count"], summary["prompt_tokens"], summary["total_cost_nano"]),
+            (len(bad_cases), len(bad_cases), 0, 0),
+        )
+
+    def test_kimi_top_level_cached_tokens_non_integer_rejected(self):
+        invalid_top_values = [True, False, 40.0, "40", -1, MAX_TOKENS + 1]
+        t = FakeTransport()
+        expected = []
+        for i, val in enumerate(invalid_top_values):
+            u = kimi_usage(p=100, c=10, include_details=False)
+            u["cached_tokens"] = val
+            t.push(200, ok_body(u, model="kimi-k3.1-pro", resp_id=f"km-nonint-{i}"))
+            expected.append(f"km-nonint-{i}")
+
+        nested_bad_with_top_ok = kimi_usage(p=100, c=10)
+        nested_bad_with_top_ok["cached_tokens"] = 40
+        nested_bad_with_top_ok["prompt_tokens_details"]["cached_tokens"] = True
+        t.push(200, ok_body(nested_bad_with_top_ok, model="kimi-k3.1-pro", resp_id="km-nonint-nested"))
+        expected.append("km-nonint-nested")
+
+        gw = self.make_gw(t)
+        for aid in expected:
+            with self.subTest(aid=aid), self.assertRaises(InvalidUsageError):
+                gw.chat("u1", "kimi", "p", f"log-{aid}", aid, MSGS)
+            row = gw.ledger.get_attempt(aid)
+            self.assertEqual((row["status"], row["error_code"]), ("failed", "invalid_usage"))
+            self.assertIsNone(row["total_cost_nano"])
+        self.assertEqual(gw.get_user_summary("u1")["unknown_count"], len(expected))
 
     def test_kimi_cache_exceeding_prompt_is_unknown(self):
         t = FakeTransport()
@@ -520,10 +743,10 @@ class PricingAndUsageTests(GatewayTestBase):
         s = gw.get_user_summary("u1")
         self.assertEqual((s["calls"], s["unknown_count"]), (2, 2))
 
-    def test_empty_content_with_valid_usage_still_billed(self):
+    def test_empty_content_with_valid_usage_accounted(self):
         t = FakeTransport()
         t.push(200, ok_body(ds_usage(p=10, c=5, hit=4), content="", resp_id="empty-1"))
-        b2 = ok_body(kimi_usage(p=10, c=3, cached=2), content=None, model="kimi-k3.1-pro", resp_id="empty-2")
+        b2 = ok_body(kimi_usage(p=10, c=3, cached=2), content=None, model="kimi-k3.2-flash", resp_id="empty-2")
         b2["choices"][0]["finish_reason"] = "length"
         t.push(200, b2)
         gw = self.make_gw(t)
@@ -532,11 +755,13 @@ class PricingAndUsageTests(GatewayTestBase):
         self.assertEqual(r1[ "choices" ][0]["message"]["content"], "")
         self.assertIsNone(r2.get("choices")[0]["message"]["content"])
         self.assertEqual(r1.total_cost_nano, 6 * 2000 + 4 * 40 + 5 * 8000)
-        self.assertEqual(r2.total_cost_nano, 8 * 13000 + 2 * 1300 + 3 * 68000)
+        self.assertIsNone(r2.total_cost_nano)
+        self.assertEqual(r2.usage.completion_tokens, 3)
+        self.assertEqual(r2.usage.total_tokens, 13)
         s = gw.get_user_summary("u1")
         self.assertEqual(s["calls"], 2)
-        self.assertEqual(s["unknown_count"], 0)
-        self.assertEqual(s["total_cost_nano"], r1.total_cost_nano + r2.total_cost_nano)
+        self.assertEqual(s["unknown_count"], 1)
+        self.assertEqual(s["total_cost_nano"], r1.total_cost_nano)
 
 
 class FailureRetryIdempotencyTests(GatewayTestBase):
@@ -653,7 +878,7 @@ class QuerySummaryIsolationTests(GatewayTestBase):
         # u1 deepseek offpeak: p=100(hit=60), c=20 -> uncached 40, read 60
         t.push(200, ok_body(ds_usage(p=100, c=20, hit=60, reasoning=8)))
         # u1 kimi 5m: p=100(cached=40, write=10), c=30 -> uncached 50
-        t.push(200, ok_body(kimi_usage(p=100, c=30, cached=40, write=10), model="kimi-k3.1-pro"))
+        t.push(200, ok_body(kimi_usage(p=100, c=30, cached=40, write=10), model="kimi-k3.2-flash"))
         # u2 deepseek peak: p=50(miss=50), c=10
         t.push(200, ok_body(ds_usage(p=50, c=10, miss=50), resp_id="u2-ds"))
         # u2 kimi 1h: fails HTTP 503 -> unknown
@@ -677,11 +902,13 @@ class QuerySummaryIsolationTests(GatewayTestBase):
         u2_rows = gw.get_user_attempts("u2")
         self.assertEqual({r["attempt_id"] for r in u2_rows}, {"u2-ds", "u2-km"})
 
+        self.assertIsNone(r1k.total_cost_nano)
+        self.assertEqual(r1k.usage.uncached_tokens, 50)
         # 按用户汇总
         s1 = gw.get_user_summary("u1")
         self.assertEqual(s1["user_id"], "u1")
         self.assertEqual(s1["calls"], 2)
-        self.assertEqual(s1["unknown_count"], 0)
+        self.assertEqual(s1["unknown_count"], 1)
         self.assertEqual(s1["prompt_tokens"], 200)
         self.assertEqual(s1["completion_tokens"], 50)
         self.assertEqual(s1["total_tokens"], 250)
@@ -689,7 +916,7 @@ class QuerySummaryIsolationTests(GatewayTestBase):
         self.assertEqual(s1["cache_read_tokens"], 60 + 40)
         self.assertEqual(s1["cache_write_tokens"], 10)
         self.assertEqual(s1["reasoning_tokens"], 8)
-        self.assertEqual(s1["total_cost_nano"], r1d.total_cost_nano + r1k.total_cost_nano)
+        self.assertEqual(s1["total_cost_nano"], r1d.total_cost_nano)
 
         s2 = gw.get_user_summary("u2")
         self.assertEqual(s2["calls"], 2)
@@ -701,7 +928,8 @@ class QuerySummaryIsolationTests(GatewayTestBase):
         up1 = gw.get_user_provider_summary("u1")
         self.assertEqual(set(up1), {"deepseek", "kimi"})
         self.assertEqual(up1["deepseek"]["total_cost_nano"], r1d.total_cost_nano)
-        self.assertEqual(up1["kimi"]["total_cost_nano"], r1k.total_cost_nano)
+        self.assertEqual(up1["kimi"]["total_cost_nano"], 0)
+        self.assertEqual(up1["kimi"]["unknown_count"], 1)
         self.assertEqual(up1["deepseek"]["user_id"], "u1")
 
         up2 = gw.get_user_provider_summary("u2")
@@ -715,8 +943,9 @@ class QuerySummaryIsolationTests(GatewayTestBase):
         self.assertEqual(plat["deepseek"]["calls"], 2)
         self.assertEqual(plat["deepseek"]["total_cost_nano"], r1d.total_cost_nano + r2d.total_cost_nano)
         self.assertEqual(plat["kimi"]["calls"], 2)
-        self.assertEqual(plat["kimi"]["unknown_count"], 1)
-        self.assertEqual(plat["kimi"]["total_cost_nano"], r1k.total_cost_nano)
+        self.assertEqual(plat["kimi"]["unknown_count"], 2)
+        self.assertEqual(plat["kimi"]["total_cost_nano"], 0)
+        self.assertEqual(plat["kimi"]["prompt_tokens"], 100)
         # component sums never exceed total and reconcile on fully known groups
         ds_p = plat["deepseek"]
         self.assertEqual(
@@ -1113,12 +1342,99 @@ class ExtensibilityTests(GatewayTestBase):
         res2 = gw2.chat("u1", "custom", "p", "l2", "c-att-2", MSGS, tier="custom-tier")
         self.assertEqual(res2.price_tier, "custom-tier")
 
+    def test_kimi_builtin_adapter_override_rejected_before_payload_ledger_or_network(self):
+        def wrong_rates(usage, price_tier):
+            b = UsageBreakdown(100, 100, 0, 0, 50, 150, None, None)
+            return b, CostBreakdown(1, 2, 3, 4, 10)
+
+        bad_specs = [
+            # Audit repro: historical Pro parser, legacy key env, Pro model and Pro price version.
+            replace(
+                KIMI_SPEC, model="kimi-k3.1-pro", api_key_env="MOONSHOT_API_KEY",
+                parse_usage=parse_kimi_usage, price_version=PRICE_VERSION,
+            ),
+            # Same Flash model, but historical Pro rate parser (and mismatched price_version retained).
+            replace(KIMI_SPEC, parse_usage=parse_kimi_usage),
+            # Same Flash model, but custom parser returning non-zero rates.
+            replace(KIMI_SPEC, parse_usage=wrong_rates, price_version="bogus-price-v"),
+            # Same Flash model and parser, but wrong endpoint URL.
+            replace(KIMI_SPEC, url="https://evil-kimi-endpoint.invalid/v1/chat/completions"),
+            # Hand-built spec named kimi with Flash model but Pro parser and legacy key env.
+            ProviderSpec(
+                name="kimi", url=KIMI_SPEC.url, model="kimi-k3.2-flash",
+                api_key_env="MOONSHOT_API_KEY", resolve_tier=lambda tier, ttl: "5m",
+                build_payload=lambda m, msgs, eb, pt: {"model": m, "messages": msgs, "stream": False},
+                parse_usage=parse_kimi_usage, price_version=KIMI_FLASH_PRICE_VERSION,
+            ),
+        ]
+
+        for i, bad in enumerate(bad_specs):
+            with self.subTest(case=i, via="constructor"):
+                t = FakeTransport()
+                t.push(200, ok_body(kimi_usage(p=100, c=50, cached=40, write=20), model="kimi-k3.2-flash"))
+                gw = self.make_gw(t, db_path=":memory:", providers={"kimi": bad}, env=dict(TEST_ENV))
+                aid = f"inj-ctor-{i}"
+                with self.assertRaises(ValueError):
+                    gw.chat("u1", "kimi", "k1_tutor", f"lg-{aid}", aid, MSGS, cache_ttl="5m")
+                self.assertEqual(len(t.calls), 0)
+                self.assertIsNone(gw.ledger.get_attempt(aid))
+                self.assertEqual(gw.get_user_attempts("u1"), [])
+                self.assertEqual(gw.get_platform_provider_summary(), {})
+
+            with self.subTest(case=i, via="register_provider"):
+                t2 = FakeTransport()
+                t2.push(200, ok_body(kimi_usage(p=100, c=50, cached=40, write=20), model="kimi-k3.2-flash"))
+                gw2 = self.make_gw(t2, db_path=":memory:", env=dict(TEST_ENV))
+                gw2.register_provider(bad)
+                aid2 = f"inj-reg-{i}"
+                with self.assertRaises(ValueError):
+                    gw2.chat("u1", "kimi", "k1_tutor", f"lg-{aid2}", aid2, MSGS, cache_ttl="5m")
+                self.assertEqual(len(t2.calls), 0)
+                self.assertIsNone(gw2.ledger.get_attempt(aid2))
+                self.assertEqual(gw2.get_user_attempts("u1"), [])
+
+        # Mutating DEFAULT_PROVIDERS['kimi'] also cannot bypass the official constant check.
+        t3 = FakeTransport()
+        t3.push(200, ok_body(kimi_usage(), model="kimi-k3.2-flash"))
+        with mock.patch.dict(DEFAULT_PROVIDERS, {"kimi": bad_specs[0]}):
+            gw3 = self.make_gw(t3, db_path=":memory:", env=dict(TEST_ENV))
+            with self.assertRaises(ValueError):
+                gw3.chat("u1", "kimi", "k1_tutor", "lg-mut", "inj-mut", MSGS, cache_ttl="5m")
+        self.assertEqual(t3.calls, [])
+        self.assertIsNone(gw3.ledger.get_attempt("inj-mut"))
+
+        # Default built-in adapter still resolves to the untouched official object and works.
+        gw_ok = self.make_gw(FakeTransport(), db_path=":memory:", env=dict(TEST_ENV))
+        self.assertIs(gw_ok._providers["kimi"], OFFICIAL_KIMI_SPEC)
+
+    def test_kimi_direct_call_blocked_without_switch_or_product_key_zero_network_or_reservation(self):
+        blocked_envs = [
+            {},
+            {"MOONSHOT_API_KEY": FAKE_KIMI_KEY},
+            {"MOONSHOT_API_KEY": FAKE_KIMI_KEY, "DEEPSEEK_API_KEY": FAKE_DS_KEY},
+            {"MOONSHOT_PRODUCT_API_KEY": FAKE_KIMI_PRODUCT_KEY},
+            {"KIMI_FLASH_API_ENABLED": "1", "MOONSHOT_API_KEY": FAKE_KIMI_KEY},
+        ]
+        for i, env in enumerate(blocked_envs):
+            with self.subTest(env=env):
+                t = FakeTransport()
+                t.push(200, ok_body(kimi_usage(), model="kimi-k3.2-flash"))
+                gw = self.make_gw(t, db_path=":memory:", env=env)
+                aid = f"blocked-km-{i}"
+                with self.assertRaises(ProviderUnavailableError) as ctx:
+                    gw.chat("u-block", "kimi", "k1_tutor", f"lg-{aid}", aid, MSGS)
+                self.assertEqual(ctx.exception.code, "kimi_flash_unavailable")
+                self.assertNotIn(FAKE_KIMI_KEY, str(ctx.exception))
+                self.assertEqual(len(t.calls), 0)
+                self.assertIsNone(gw.ledger.get_attempt(aid))
+                self.assertEqual(gw.get_user_attempts("u-block"), [])
+
 
 class CrossChecksTests(GatewayTestBase):
     def test_price_tier_alias_zero_subitems_and_cross_summary_consistency(self):
         t = FakeTransport()
         t.push(200, ok_body(ds_usage(p=50, c=10, miss=50, reasoning=0, safety=0)))
-        t.push(200, ok_body(kimi_usage(p=20, c=5), model="kimi-k3.1-pro"))
+        t.push(200, ok_body(kimi_usage(p=20, c=5), model="kimi-k3.2-flash"))
         t.push(500, b"fail")
         gw = self.make_gw(t)
         r_ds = gw.chat("u1", "deepseek", "p", "l1", "a-ds", MSGS, price_tier="peak")
@@ -1134,7 +1450,7 @@ class CrossChecksTests(GatewayTestBase):
         self.assertIsNone(row_km["safety_tokens"])
         self.assertEqual(r_km.usage.cache_read_tokens, 0)
         self.assertEqual(r_km.usage.cache_write_tokens, 0)
-        self.assertEqual(r_km.total_cost_nano, 20 * 13000 + 5 * 68000)
+        self.assertIsNone(r_km.total_cost_nano)
 
         with self.assertRaises(ValueError):
             gw.chat("u1", "deepseek", "p", "l4", "bad-tier", MSGS, tier="peak", price_tier="offpeak")
@@ -1144,25 +1460,37 @@ class CrossChecksTests(GatewayTestBase):
         self.assertEqual(sum(v["calls"] for v in u1_up.values()), u1["calls"])
         self.assertEqual(sum(v["total_cost_nano"] for v in u1_up.values()), u1["total_cost_nano"])
         self.assertEqual(sum(v["unknown_count"] for v in u1_up.values()), u1["unknown_count"])
+        self.assertEqual(u1["unknown_count"], 1)
 
         plat = gw.get_platform_provider_summary()
         u1_plus_u2 = gw.get_user_summary("u1")["total_cost_nano"] + gw.get_user_summary("u2")["total_cost_nano"]
         self.assertEqual(sum(v["total_cost_nano"] for v in plat.values()), u1_plus_u2)
-        self.assertEqual(sum(v["unknown_count"] for v in plat.values()), 1)
+        self.assertEqual(sum(v["unknown_count"] for v in plat.values()), 2)
 
     def test_design_doc_hand_calculated_reconciliation_example(self):
+        # Offline historical fixture for the historical Pro row; live path below is Flash.
         t = FakeTransport()
         t.push(200, ok_body(ds_usage(p=10_000, c=1_000, hit=4_000), model="deepseek-flash"))
-        t.push(200, ok_body(kimi_usage(p=1_000, c=100, cached=400, write=200, reasoning=60), model="kimi-k3.1-pro"))
         t.push(200, ok_body(ds_usage(p=2_000, c=500, miss=2_000), model="deepseek-flash"))
         t.queue.append(TimeoutError("kimi timeout, no usage"))
 
         gw = self.make_gw(t)
         gw.chat("A", "deepseek", "tutor", "l-a1", "a-1", MSGS, tier="peak")
-        gw.chat("A", "kimi", "tutor", "l-a2", "a-2", MSGS, cache_ttl="1h")
+        hist_a2 = seed_historical_kimi_pro_row(
+            gw.ledger,
+            attempt_id="a-2",
+            logical_id="l-a2",
+            user_id="A",
+            usage=kimi_usage(p=1_000, c=100, cached=400, write=200, reasoning=60),
+            tier="1h",
+            created_at=datetime(2026, 12, 23, 1, 10, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(hist_a2["request_model"], "kimi-k3.1-pro")
+        self.assertEqual(hist_a2["price_version"], PRICE_VERSION)
         gw.chat("B", "deepseek", "tutor", "l-b1", "b-1", MSGS, tier="offpeak")
         with self.assertRaises(ProviderTimeoutError):
             gw.chat("B", "kimi", "tutor", "l-b2", "b-2", MSGS)
+        self.assertEqual(gw.ledger.get_attempt("b-2")["request_model"], "kimi-k3.2-flash")
 
         self.assertEqual(gw.ledger.get_attempt("a-1")["total_cost_nano"], 20_160_000)  # ¥0.02016
         self.assertEqual(gw.ledger.get_attempt("a-2")["total_cost_nano"], 17_720_000)  # ¥0.01772
@@ -1216,10 +1544,6 @@ class AuditRegressionTests(GatewayTestBase):
             model="deepseek-flash", resp_id="ds-a",
         ))
         t.push(200, ok_body(
-            kimi_usage(p=1_000, c=100, cached=400, write=200, reasoning=60),
-            model="kimi-k3.1-pro", resp_id="km-a",
-        ))
-        t.push(200, ok_body(
             ds_usage(p=2_000, c=500, hit=0, miss=2_000, cached=0),
             model="deepseek-flash", resp_id="ds-b",
         ))
@@ -1236,18 +1560,27 @@ class AuditRegressionTests(GatewayTestBase):
 
         current[0] = times[0]
         gw.chat("A", "deepseek", "tutor", "log-a-ds", "att-a-ds", MSGS, tier="peak")
-        current[0] = times[1]
-        gw.chat("A", "kimi", "tutor", "log-a-km", "att-a-km", MSGS, cache_ttl="1h")
+        seed_historical_kimi_pro_row(
+            gw.ledger,
+            attempt_id="att-a-km",
+            logical_id="log-a-km",
+            user_id="A",
+            usage=kimi_usage(p=1_000, c=100, cached=400, write=200, reasoning=60),
+            tier="1h",
+            created_at=times[1],
+            finished_at=times[1] + timedelta(milliseconds=15),
+            response_id="km-a",
+        )
         current[0] = times[2]
         gw.chat("B", "deepseek", "tutor", "log-b-ds", "att-b-ds", MSGS, tier="offpeak")
         current[0] = times[3]
         with self.assertRaises(ProviderTimeoutError):
             gw.chat("B", "kimi", "tutor", "log-b-km", "att-b-km", MSGS, cache_ttl="5m")
 
-        self.assertEqual(len(t.calls), 4)
+        self.assertEqual(len(t.calls), 3)
         self.assertEqual(t.calls[0].payload["model"], "deepseek-flash")
-        self.assertEqual(t.calls[1].payload["prompt_cache_options"], {"mode": "implicit", "ttl": "1h"})
-        self.assertEqual(t.calls[3].payload["model"], "kimi-k3.1-pro")
+        self.assertEqual(t.calls[2].payload["model"], "kimi-k3.2-flash")
+        self.assertEqual(t.calls[2].payload["prompt_cache_options"], {"mode": "implicit", "ttl": "5m"})
 
         gw.close()
         gw2 = self.make_gw(FakeTransport(), db_path=self.db_path)
@@ -1412,7 +1745,8 @@ class AuditRegressionTests(GatewayTestBase):
         self.assertEqual((r2["status"], r2["error_code"], r2["http_status"]), ("failed", "http_error", 503))
         self.assertEqual((r2["prompt_tokens"], r2["cache_read_tokens"], r2["cache_write_tokens"],
                           r2["uncached_tokens"], r2["completion_tokens"]), (50, 10, 5, 35, 5))
-        self.assertEqual(r2["total_cost_nano"], 35 * 13_000 + 10 * 1_300 + 5 * 13_000 + 5 * 68_000)
+        self.assertIsNone(r2["total_cost_nano"])
+        self.assertEqual(r2["price_version"], KIMI_FLASH_PRICE_VERSION)
         self.assertIsNone(r2["response_model"])
         self.assertIsNone(r2["response_id"])
 
@@ -1424,15 +1758,16 @@ class AuditRegressionTests(GatewayTestBase):
             self.assertIsNone(r["response_id"])
 
         s = gw.get_user_summary("u1")
-        self.assertEqual((s["calls"], s["unknown_count"]), (4, 2))
-        self.assertEqual(s["total_cost_nano"], r1["total_cost_nano"] + r2["total_cost_nano"])
+        self.assertEqual((s["calls"], s["unknown_count"]), (4, 3))
+        self.assertEqual(s["total_cost_nano"], r1["total_cost_nano"])
         self.assertEqual(s["prompt_tokens"], 150)
         self.assertEqual(s["total_tokens"], 175)
         plat = gw.get_platform_provider_summary()
         self.assertEqual(plat["deepseek"]["unknown_count"], 2)
         self.assertEqual(plat["deepseek"]["total_cost_nano"], r1["total_cost_nano"])
-        self.assertEqual(plat["kimi"]["unknown_count"], 0)
-        self.assertEqual(plat["kimi"]["total_cost_nano"], r2["total_cost_nano"])
+        self.assertEqual(plat["kimi"]["unknown_count"], 1)
+        self.assertEqual(plat["kimi"]["total_cost_nano"], 0)
+        self.assertEqual(plat["kimi"]["prompt_tokens"], 50)
 
         gw.close()
         blob = Path(self.db_path).read_bytes()
@@ -1447,7 +1782,7 @@ class AuditRegressionTests(GatewayTestBase):
             conn.close()
         for forbidden in (
             canary1, canary2, canary3, "deepseek-error-model-canary", "kimi-error-model-canary",
-            "err-id-canary", FAKE_DS_KEY, FAKE_KIMI_KEY, "Bearer",
+            "err-id-canary", FAKE_DS_KEY, FAKE_KIMI_KEY, FAKE_KIMI_PRODUCT_KEY, "Bearer",
         ):
             self.assertNotIn(forbidden.encode("utf-8"), blob)
             self.assertNotIn(forbidden, dump)
@@ -1504,7 +1839,7 @@ class AuditRegressionTests(GatewayTestBase):
         t = FakeTransport()
         t.push(200, ok_body(ds_usage(p=100, c=20, hit=40, miss=60, reasoning=5), resp_id="r1"))
         t.push(200, ok_body(ds_usage(p=100, c=20, hit=40, miss=60, safety=3), resp_id="r2"))
-        t.push(200, ok_body(kimi_usage(p=50, c=10, cached=0, write=0), model="kimi-k3.1-pro", resp_id="r3"))
+        t.push(200, ok_body(kimi_usage(p=50, c=10, cached=0, write=0), model="kimi-k3.2-flash", resp_id="r3"))
         t.queue.append(TimeoutError("no usage"))
         t.push(200, ok_body(ds_usage(p=10, c=2, hit=0, miss=10, reasoning=0, safety=0), resp_id="r5"))
         gw = self.make_gw(t)

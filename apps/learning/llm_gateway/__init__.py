@@ -8,6 +8,7 @@ from .errors import (
     MissingUsageError,
     ProviderHTTPError,
     ProviderTimeoutError,
+    ProviderUnavailableError,
     TransportError,
     UnknownProviderError,
     UsageError,
@@ -15,6 +16,7 @@ from .errors import (
 from .gateway import ChatResult, Gateway, HttpRequest, HttpResponse, UrllibTransport
 from .ledger import SQLiteLedger
 from .pricing import (
+    KIMI_FLASH_PRICE_VERSION,
     MAX_TOKENS,
     PRICE_VERSION,
     PRICES_CNY_PER_MILLION,
@@ -36,6 +38,7 @@ __all__ = [
     "HttpResponse",
     "InvalidResponseError",
     "InvalidUsageError",
+    "KIMI_FLASH_PRICE_VERSION",
     "KIMI_SPEC",
     "MAX_TOKENS",
     "MissingAPIKeyError",
@@ -46,6 +49,7 @@ __all__ = [
     "ProviderHTTPError",
     "ProviderSpec",
     "ProviderTimeoutError",
+    "ProviderUnavailableError",
     "SQLiteLedger",
     "TransportError",
     "UnknownProviderError",

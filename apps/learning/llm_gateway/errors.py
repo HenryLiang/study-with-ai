@@ -28,6 +28,17 @@ class MissingAPIKeyError(GatewayError):
         self.attempt_id = attempt_id
 
 
+class ProviderUnavailableError(GatewayError):
+    """Model/provider disabled by policy; blocked before reservation or network send."""
+
+    def __init__(self, provider: str, attempt_id: str, code: str, reason: str):
+        super().__init__(f"provider {provider} unavailable ({code}:{reason}); attempt {attempt_id} blocked")
+        self.provider = provider
+        self.attempt_id = attempt_id
+        self.code = code
+        self.reason = reason
+
+
 class ProviderHTTPError(GatewayError):
     def __init__(self, status_code: int, attempt_id: str):
         super().__init__(f"provider returned HTTP {status_code}; attempt {attempt_id} failed")

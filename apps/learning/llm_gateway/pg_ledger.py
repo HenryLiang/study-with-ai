@@ -195,13 +195,14 @@ class PostgresLedger:
     ) -> None:
         if status not in (STATUS_SUCCEEDED, STATUS_FAILED):
             raise ValueError("finalize status must be 'succeeded' or 'failed'")
-        if (usage is None) != (costs is None):
-            raise ValueError("usage and costs must be provided together")
+        if costs is not None and usage is None:
+            raise ValueError("costs cannot be provided without usage")
         token_vals = {col: None for col in _TOKEN_COLUMNS}
         cost_vals = {col: None for col in _COST_COLUMNS}
-        if usage is not None and costs is not None:
+        if usage is not None:
             token_vals = usage.as_dict()
-            cost_vals = costs.as_dict()
+            if costs is not None:
+                cost_vals = costs.as_dict()
         params = (
             status,
             error_code,

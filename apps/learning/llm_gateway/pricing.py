@@ -10,6 +10,8 @@ from decimal import Decimal
 from typing import Any
 
 PRICE_VERSION = "2026-12-23"
+# Independent version marker for Kimi K3.2 Flash: catalog price unpublished, costs stay NULL/unknown.
+KIMI_FLASH_PRICE_VERSION = "unpriced-kimi-k3.2-flash-2026-12-24"
 MAX_TOKENS = 100_000_000
 
 DS_TIERS = ("peak", "offpeak")
@@ -193,25 +195,26 @@ def parse_deepseek_usage(usage: dict[str, Any], tier: str) -> tuple[UsageBreakdo
     return breakdown, costs
 
 
-def parse_kimi_usage(usage: dict[str, Any], tier: str) -> tuple[UsageBreakdown, CostBreakdown]:
-    """Kimi: prompt_tokens_details.cached_tokens / cache_write_tokens (omitted = 0).
-
-    uncached = prompt_tokens - cache_read - cache_write (must be >= 0).
-    """
+def _kimi_usage_breakdown(usage: dict[str, Any], tier: str) -> UsageBreakdown:
     if tier not in KIMI_TTLS:
         raise UsageValidationError("unknown_tier", "price_tier")
     p, c, t, reasoning, safety = _base_usage(usage)
 
+    top_cached = _opt_int(usage.get("cached_tokens"), "cached_tokens")
     p_details = usage.get("prompt_tokens_details")
     if p_details is not None and not isinstance(p_details, dict):
         raise UsageValidationError("details_not_object", "prompt_tokens_details")
-    read = 0
+    nested_cached = None
     write = 0
     if p_details is not None:
-        r_val = _opt_int(p_details.get("cached_tokens"), "cached_tokens")
+        nested_cached = _opt_int(p_details.get("cached_tokens"), "cached_tokens")
         w_val = _opt_int(p_details.get("cache_write_tokens"), "cache_write_tokens")
-        read = 0 if r_val is None else r_val
         write = 0 if w_val is None else w_val
+
+    if top_cached is not None and nested_cached is not None and top_cached != nested_cached:
+        raise UsageValidationError("cache_breakdown_conflict", "cached_tokens")
+    r_val = top_cached if top_cached is not None else nested_cached
+    read = 0 if r_val is None else r_val
 
     uncached = p - read - write
     if uncached < 0:
@@ -219,6 +222,29 @@ def parse_kimi_usage(usage: dict[str, Any], tier: str) -> tuple[UsageBreakdown, 
     if uncached + read + write != p:
         raise UsageValidationError("prompt_breakdown_mismatch", "prompt_tokens")
 
-    breakdown = UsageBreakdown(p, uncached, read, write, c, t, reasoning, safety)
-    costs = _costs(uncached, read, write, c, PRICES_NANO_PER_TOKEN["kimi"][tier])
+    return UsageBreakdown(p, uncached, read, write, c, t, reasoning, safety)
+
+
+def parse_kimi_usage(usage: dict[str, Any], tier: str) -> tuple[UsageBreakdown, CostBreakdown]:
+    """Historical Kimi K3.1 Pro pricing (PRICE_VERSION rates, cache_ttl tier 5m/1h).
+
+    Retained unchanged for historical rows and offline historical pricing checks;
+    production KIMI_SPEC no longer calls this for new requests.
+    """
+    breakdown = _kimi_usage_breakdown(usage, tier)
+    costs = _costs(
+        breakdown.uncached_tokens,
+        breakdown.cache_read_tokens,
+        breakdown.cache_write_tokens,
+        breakdown.completion_tokens,
+        PRICES_NANO_PER_TOKEN["kimi"][tier],
+    )
     return breakdown, costs
+
+
+def parse_kimi_flash_usage(usage: dict[str, Any], tier: str) -> tuple[UsageBreakdown, None]:
+    """Kimi K3.2 Flash usage normalization with unpriced costs (None -> NULL/unknown).
+
+    Catalog prices for this model are not published; never reuse K3.1 Pro rates or zero.
+    """
+    return _kimi_usage_breakdown(usage, tier), None

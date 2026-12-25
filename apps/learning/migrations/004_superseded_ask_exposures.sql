@@ -1,0 +1,9 @@
+UPDATE learning_help_exposures AS h
+SET delivery_status = 'failed'
+FROM learning_runs AS r
+WHERE r.kind = 'ask'
+  AND r.status = 'superseded'
+  AND h.owner_id = r.owner_id
+  AND h.goal_id = r.goal_id
+  AND h.exposure_id = r.input_snapshot->>'exposure_id'
+  AND h.delivery_status = 'requested';

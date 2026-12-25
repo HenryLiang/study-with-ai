@@ -4,14 +4,21 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from .model_policy import (
+    DEEPSEEK_API_KEY_ENV,
+    DEEPSEEK_FLASH_MODEL,
+    KIMI_FLASH_MODEL,
+    KIMI_PRODUCT_API_KEY_ENV,
+)
 from .pricing import (
     DS_TIERS,
+    KIMI_FLASH_PRICE_VERSION,
     KIMI_TTLS,
     PRICE_VERSION,
     CostBreakdown,
     UsageBreakdown,
     parse_deepseek_usage,
-    parse_kimi_usage,
+    parse_kimi_flash_usage,
 )
 
 _RESERVED_BODY_KEYS = frozenset({
@@ -34,7 +41,7 @@ class ProviderSpec:
     api_key_env: str
     resolve_tier: Callable[[str | None, str | None], str]
     build_payload: Callable[[str, list[dict[str, Any]], dict[str, Any] | None, str], dict[str, Any]]
-    parse_usage: Callable[[dict[str, Any], str], tuple[UsageBreakdown, CostBreakdown]]
+    parse_usage: Callable[[dict[str, Any], str], tuple[UsageBreakdown, CostBreakdown | None]]
     price_version: str = PRICE_VERSION
 
 
@@ -81,8 +88,8 @@ def _kimi_payload(
 DEEPSEEK_SPEC = ProviderSpec(
     name="deepseek",
     url="https://api.deepseek.com/chat/completions",
-    model="deepseek-flash",
-    api_key_env="DEEPSEEK_API_KEY",
+    model=DEEPSEEK_FLASH_MODEL,
+    api_key_env=DEEPSEEK_API_KEY_ENV,
     resolve_tier=_deepseek_tier,
     build_payload=_deepseek_payload,
     parse_usage=parse_deepseek_usage,
@@ -91,12 +98,17 @@ DEEPSEEK_SPEC = ProviderSpec(
 KIMI_SPEC = ProviderSpec(
     name="kimi",
     url="https://api.moonshot.cn/v1/chat/completions",
-    model="kimi-k3.1-pro",
-    api_key_env="MOONSHOT_API_KEY",
+    model=KIMI_FLASH_MODEL,
+    api_key_env=KIMI_PRODUCT_API_KEY_ENV,
     resolve_tier=_kimi_tier,
     build_payload=_kimi_payload,
-    parse_usage=parse_kimi_usage,
+    parse_usage=parse_kimi_flash_usage,
+    price_version=KIMI_FLASH_PRICE_VERSION,
 )
+
+# Frozen reference to the official Kimi product adapter; mutating DEFAULT_PROVIDERS or
+# rebinding names cannot substitute endpoint, parser/rates or price_version.
+OFFICIAL_KIMI_SPEC: ProviderSpec = KIMI_SPEC
 
 DEFAULT_PROVIDERS: dict[str, ProviderSpec] = {
     DEEPSEEK_SPEC.name: DEEPSEEK_SPEC,

@@ -1,0 +1,1741 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>经济学 · 价格与需求量 · Study with AI</title>
+<style>
+:root{
+  --ink:#203831;
+  --muted:#5d7066;
+  --green:#146c55;
+  --green2:#0b503f;
+  --line:#dde7e0;
+  --paper:#f9faf7;
+  --serif:"Songti SC",STSong,"Noto Serif CJK SC",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{max-width:100%}
+body{
+  margin:0;
+  min-height:100vh;
+  color:var(--ink);
+  font:15px/1.75 var(--sans);
+  background:linear-gradient(137deg,#eaf3ed 0,transparent 42vw),linear-gradient(230deg,#fff5e0 0,transparent 56vw),var(--paper);
+  -webkit-font-smoothing:antialiased;
+}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled,[aria-disabled="true"]{cursor:default}
+a{color:var(--green);text-decoration:none}
+a:hover{text-decoration:underline}
+[hidden]{display:none!important}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{line-height:1.4}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{
+  outline:3px solid #4cb99a;
+  outline-offset:3px;
+}
+.topbar{
+  border-bottom:1px solid rgba(35,76,57,.09);
+  background:rgba(255,255,255,.66);
+}
+.bar-inner{
+  max-width:700px;
+  margin:0 auto;
+  padding:14px 20px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:10px;
+}
+.brand{
+  display:flex;
+  align-items:center;
+  gap:9px;
+  font-weight:700;
+  font-size:19px;
+  letter-spacing:-.5px;
+  color:var(--ink);
+  white-space:nowrap;
+}
+.brand svg{width:27px;height:28px;color:var(--green);flex-shrink:0}
+.tag{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  color:var(--green);
+  background:#e7f2ea;
+  border-radius:6px;
+  padding:3px 9px;
+  font-size:12px;
+  font-weight:550;
+  line-height:1.6;
+}
+.tag.warn{background:#fff4dd;color:#805929}
+.tag.neutral{background:#eff3f0;color:#52685c}
+.page{max-width:700px;margin:0 auto;padding:26px 20px 56px}
+.card{
+  background:#fff;
+  border:1px solid var(--line);
+  border-radius:18px;
+  box-shadow:0 5px 22px #24493208;
+  padding:28px 30px;
+}
+.view-title{
+  font:650 30px/1.4 var(--serif);
+  letter-spacing:.02em;
+  color:var(--ink);
+  margin:8px 0 12px;
+}
+.view-title:focus{outline:none}
+.small{font-size:13px;color:var(--muted)}
+.tiny{font-size:12px;color:var(--muted)}
+.muted{color:var(--muted)}
+.eyebrow{font-size:13px;font-weight:600;color:var(--green);letter-spacing:.04em}
+.lede{font-size:16px;line-height:1.85;color:#345144;margin:0 0 14px}
+.scope-note{
+  font-size:13px;
+  color:#4c6458;
+  background:#f3f7f3;
+  border:1px solid #e4ece5;
+  border-radius:10px;
+  padding:10px 13px;
+  margin:0 0 24px;
+}
+.primary,.btn{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  font-size:14px;
+  font-weight:550;
+  border-radius:10px;
+  padding:10px 18px;
+  line-height:1.45;
+  border:1px solid var(--line);
+  background:#fff;
+  color:var(--ink);
+  text-decoration:none;
+  min-height:42px;
+  transition:background .15s,border-color .15s;
+}
+.btn:hover{background:#ecf6ee;border-color:#b5d2c3;color:var(--green);text-decoration:none}
+.primary{
+  background:var(--green);
+  color:#fff;
+  border-color:transparent;
+  box-shadow:0 2px 8px rgba(20,108,85,.14);
+}
+.primary:hover{background:var(--green2);color:#fff}
+.primary.big,.btn.big{font-size:16px;padding:13px 28px;min-height:48px}
+.btn.used{background:#f3f5f3;color:var(--muted);border-color:#e5eae5}
+.plain-link{
+  display:inline-flex;
+  align-items:center;
+  min-height:36px;
+  color:var(--green);
+  font-size:13px;
+  font-weight:550;
+}
+.home-secondary{
+  margin-top:22px;
+  padding-top:18px;
+  border-top:1px solid #ebf0eb;
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:10px 14px;
+}
+.home-secondary p{flex:1 1 220px;font-size:12.5px;color:var(--muted);line-height:1.65}
+.home-entries{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.entry-option{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
+.entry-option p{font-size:13px;color:var(--muted);line-height:1.65}
+.lesson-steps{margin:10px 0 0;padding-left:22px;color:#3a5246}
+.lesson-steps li{margin-bottom:8px;padding-left:3px;line-height:1.75}
+.lesson-steps li:last-child{margin-bottom:0}
+.meta-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-bottom:10px;
+}
+.meta-tags{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.topic-line{font-size:12px;color:var(--muted);margin-bottom:4px}
+.subnote{font-size:13px;color:var(--muted);margin:2px 0 16px}
+.scene{
+  background:#f6faf7;
+  border:1px solid #dce8de;
+  border-radius:14px;
+  padding:16px 18px;
+  margin:14px 0 18px;
+}
+.mini-label{font-size:12px;font-weight:600;color:var(--green);letter-spacing:.03em}
+.scene-text{font-size:14px;line-height:1.8;color:#314b3f;margin:8px 0 12px}
+.price-panel{
+  background:#fff;
+  border:1px solid #e0ebe2;
+  border-radius:11px;
+  padding:12px 14px;
+  margin:10px 0;
+}
+.target-row{
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:6px 12px;
+  margin-bottom:10px;
+}
+.item-name{font-size:20px;font-weight:700;color:var(--green)}
+.price-change{font:600 14px var(--mono);color:#254d3d;font-variant-numeric:tabular-nums}
+.p-row{display:grid;grid-template-columns:68px minmax(0,1fr) 52px;align-items:center;gap:10px;margin-top:7px;font-size:12px;color:var(--muted)}
+.track{height:10px;background:#e9efea;border-radius:8px;overflow:hidden}
+.fill{height:100%;border-radius:8px;background:#9db8ab}
+.fill.after{background:#2a9575}
+.p-val{font:600 13px var(--mono);text-align:right;color:#234c3b;font-variant-numeric:tabular-nums;white-space:nowrap}
+.qline{font-size:16px;font-weight:600;color:#24493a;margin-top:12px}
+fieldset.dir-field{border:0;padding:0;margin:0 0 18px;min-width:0}
+fieldset.dir-field legend{font-weight:650;font-size:15px;padding:0;margin-bottom:10px}
+.dir-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dir-card{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:13px 16px;
+  border:1px solid #d5e2d8;
+  border-radius:11px;
+  background:#fff;
+  cursor:pointer;
+  font-size:17px;
+  font-weight:650;
+  min-height:50px;
+}
+.dir-card:hover{border-color:#8bbba5;background:#f7fcf8}
+.dir-card.chosen{border-color:#408a70;background:#f0f8f3;box-shadow:inset 0 0 0 1px #408a70}
+.dir-card:focus-within{outline:3px solid #4cb99a;outline-offset:2px}
+.dir-card input{width:18px;height:18px;margin:0;accent-color:var(--green);flex-shrink:0}
+.dir-card input:focus-visible{outline:none}
+.reason-label{display:block;font-weight:650;font-size:15px;margin-bottom:6px}
+.reason-hint{font-size:13px;color:var(--muted);margin-bottom:8px;line-height:1.65}
+textarea{
+  width:100%;
+  max-width:100%;
+  resize:vertical;
+  min-height:108px;
+  border:1px solid #ceded3;
+  background:#fffefa;
+  border-radius:10px;
+  padding:11px 13px;
+  font-size:15px;
+  line-height:1.7;
+  color:var(--ink);
+  overflow-wrap:anywhere;
+}
+textarea:focus{border-color:#74a995}
+textarea[aria-invalid="true"]{border-color:#c46a5b}
+.rule-note{
+  margin-top:14px;
+  padding:10px 12px;
+  background:#f7faf7;
+  border:1px solid #e6eee7;
+  border-radius:10px;
+  font-size:12.5px;
+  line-height:1.7;
+  color:#566b5f;
+}
+.form-actions{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:10px;
+  margin-top:18px;
+}
+.error-box{
+  background:#fdf1ee;
+  border:1px solid #ecc4bb;
+  color:#933527;
+  border-radius:10px;
+  padding:10px 13px;
+  font-size:13.5px;
+  font-weight:550;
+  margin-bottom:16px;
+}
+.field-error{color:#a33b2e;font-size:13px;margin-top:6px}
+.hint-box{
+  margin-top:16px;
+  background:#fffcf2;
+  border:1px solid #f0e4c9;
+  border-radius:12px;
+  padding:14px 16px;
+}
+.hint-title{font-size:15px;color:#6e4e22;font-weight:650;margin:0 0 8px;outline:none}
+.hint-box p{font-size:14px;line-height:1.8;color:#4c4330;margin-bottom:8px;overflow-wrap:anywhere}
+.hint-box p:last-child{margin-bottom:0}
+.hint-keep{font-size:12px;color:#7d643d;margin-top:8px}
+.stop-box{
+  background:#eef5ef;
+  border-left:4px solid var(--green);
+  border-radius:0 10px 10px 0;
+  padding:12px 14px;
+  margin:14px 0 16px;
+  font-size:13.5px;
+  line-height:1.75;
+  color:#2c4d3f;
+}
+.stop-box strong{display:block;color:var(--green);margin-bottom:2px}
+.result-lead{font-size:14px;line-height:1.65;color:#365144;margin-bottom:10px}
+.quick-box{border:1px solid #e3ebe4;border-radius:12px;padding:10px 12px;margin-bottom:12px;background:#fdfefd}
+.quick-line{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;font-size:14px;line-height:1.6;color:#3a5246}
+.quick-line+.quick-line{margin-top:4px}
+.eval-sec{margin-top:12px}
+.eval-sec h3{font-size:14px;color:#24493a;margin-bottom:6px}
+.eval-sec p{font-size:13.5px;line-height:1.7;color:#3a5246;margin-bottom:6px}
+.result-block{
+  border:1px solid #e3ebe4;
+  border-radius:13px;
+  padding:15px 17px;
+  margin-bottom:12px;
+  background:#fdfefd;
+}
+.block-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-bottom:8px;
+}
+.block-head h2{font-size:15px;font-weight:650;color:#24493a}
+.result-block p{font-size:14px;line-height:1.8;color:#3a5246;margin-bottom:6px}
+.result-block p:last-child{margin-bottom:0}
+.cue-list{list-style:none;padding:0;margin:8px 0 10px;display:grid;gap:7px}
+.cue-list li{
+  display:flex;
+  align-items:flex-start;
+  gap:8px;
+  font-size:13px;
+  line-height:1.65;
+  color:#3c5448;
+}
+.cue-mark{
+  flex-shrink:0;
+  width:19px;
+  height:19px;
+  margin-top:2px;
+  border-radius:50%;
+  display:inline-grid;
+  place-items:center;
+  font-size:12px;
+  font-weight:700;
+  background:#e7f2ea;
+  color:var(--green);
+}
+.cue-mark.no{background:#fff0e4;color:#9c5a1c}
+.cue-body{min-width:0;flex:1;overflow-wrap:anywhere}
+.cue-body small{display:block;color:var(--muted);font-size:12px}
+.next-box{
+  margin-top:20px;
+  padding-top:20px;
+  border-top:1px solid #e5ebe6;
+}
+.next-box p{margin-top:10px;font-size:13px;color:var(--muted);line-height:1.7}
+.orig-fold{
+  margin-top:16px;
+  border:1px solid var(--line);
+  border-radius:11px;
+  background:#fff;
+}
+.orig-fold>summary{
+  cursor:pointer;
+  padding:11px 14px;
+  font-size:14px;
+  font-weight:600;
+  color:#2f5b48;
+}
+.orig-body{padding:0 14px 14px;border-top:1px solid #edf2ee}
+.orig-body .small{margin:10px 0 6px}
+.verbatim{
+  background:#f8faf8;
+  border:1px solid #e3ece5;
+  border-radius:10px;
+  padding:11px 13px;
+  font-size:14px;
+  line-height:1.75;
+  color:#213d32;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  word-break:break-word;
+}
+.back-row{margin-top:14px;display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.fold-nav{margin-top:16px;display:grid;gap:8px}
+.fold{
+  background:rgba(255,255,255,.78);
+  border:1px solid var(--line);
+  border-radius:12px;
+  min-width:0;
+}
+.fold>summary{
+  cursor:pointer;
+  padding:12px 16px;
+  font-size:13.5px;
+  font-weight:550;
+  color:#3f5a4d;
+  line-height:1.5;
+}
+.fold>summary:hover{color:var(--green)}
+.fold-body{
+  padding:12px 16px 15px;
+  border-top:1px solid #edf2ee;
+  font-size:13px;
+  color:#3b5247;
+  line-height:1.75;
+  overflow-wrap:anywhere;
+}
+.fold-body h3{font-size:14px;font-weight:650;color:#264a3b;margin:14px 0 6px}
+.fold-body h3:first-child{margin-top:0}
+.fold-body p{margin-bottom:8px}
+.fold-body p:last-child{margin-bottom:0}
+.fold-body ul,.fold-body ol{margin:6px 0 10px;padding-left:20px}
+.fold-body li{margin-bottom:5px}
+.pbar{height:9px;background:#e6eee8;border-radius:8px;overflow:hidden;margin:8px 0 6px}
+.pbar-fill{height:100%;background:var(--green);border-radius:8px}
+.kv{display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 12px;margin:6px 0 10px;font-size:12.5px}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0;color:#264a3b;overflow-wrap:anywhere}
+.hist-item{
+  border:1px solid #e5ede6;
+  border-radius:10px;
+  margin-bottom:8px;
+  background:#fff;
+}
+.hist-item>summary{cursor:pointer;padding:10px 12px;font-size:13px;font-weight:550;color:#2b4c3d;line-height:1.6}
+.hist-body{padding:0 12px 12px;font-size:13px}
+.hist-body .verbatim{margin-top:6px;font-size:13px;padding:9px 11px}
+.compare-wrap{
+  background:#f4f9f5;
+  border:1px solid #d8e8dc;
+  border-radius:11px;
+  padding:12px 13px;
+  margin:8px 0 14px;
+}
+.compare-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:8px}
+.compare-card{background:#fff;border:1px solid #dfe9e1;border-radius:10px;padding:10px 12px;font-size:12.5px;min-width:0}
+.compare-card h4{margin:0 0 6px;font-size:13px;color:#1f5c46}
+.compare-card p{margin-bottom:5px;font-size:12.5px}
+.link-list{display:grid;gap:6px;margin:8px 0 10px}
+.link-list a{overflow-wrap:anywhere;font-size:13px}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin:16px 0}
+.stat{padding:12px;border:1px solid #e0eae2;background:#f8fbf8;border-radius:11px;min-width:0}
+.stat strong{display:block;font-size:24px;font-family:var(--mono);color:var(--green);line-height:1.4}
+.stat small{font-size:12px;color:var(--muted)}
+.foot{text-align:center;font-size:12px;color:#74877c;margin-top:22px}
+@media(max-width:520px){
+  .bar-inner{padding:12px 14px}
+  .brand{font-size:17px}
+  .brand svg{width:23px;height:24px}
+  .page{padding:16px 13px 44px}
+  .card{padding:20px 16px;border-radius:15px}
+  .view-title{font-size:25px}
+  .lede{font-size:15px}
+  .scene{padding:13px 12px}
+  .item-name{font-size:18px}
+  .dir-grid{grid-template-columns:1fr 1fr;gap:8px}
+  .dir-card{padding:12px 12px;font-size:16px}
+  .primary.big,.btn.big{padding:12px 20px;font-size:15px}
+  .home-entries{grid-template-columns:minmax(0,1fr)}
+  .home-secondary .btn{flex-shrink:0}
+  .home-secondary p{flex:1 1 100%}
+  .compare-grid{grid-template-columns:minmax(0,1fr)}
+  .kv{grid-template-columns:92px minmax(0,1fr)}
+  .result-block{padding:13px 13px}
+}
+@media(prefers-reduced-motion:reduce){
+  *{transition:none!important;scroll-behavior:auto!important}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="bar-inner">
+    <div class="brand">
+      <svg viewBox="0 0 36 36" aria-hidden="true"><path d="M2 9 16 15v17L2 25zM19 15l14-6v16L19 32z" fill="currentColor"/><path d="M8 3l9 4 8-4v5l-8 4-9-4z" fill="currentColor" opacity=".58"/></svg>
+      <span>Study with AI</span>
+    </div>
+    <span class="tag">交互原型 · 演示数据</span>
+  </div>
+</header>
+
+<main class="page" id="main">
+  <div id="view"></div>
+
+  <section class="fold-nav" aria-label="进度、历史与诊断，默认收起">
+    <details class="fold" id="foldProgress">
+      <summary>学习进度</summary>
+      <div class="fold-body" id="progressBody"></div>
+    </details>
+    <details class="fold" id="foldHistory">
+      <summary id="historySummary">作答历史（0）</summary>
+      <div class="fold-body" id="historyBody"></div>
+    </details>
+    <details class="fold" id="foldDiag">
+      <summary>诊断与原型说明</summary>
+      <div class="fold-body" id="diagBody"></div>
+    </details>
+  </section>
+
+  <footer class="foot">单文件离线原型 · 不发起网络请求 · 不收集或保存你的输入</footer>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  var TOPIC = '经济学 · 价格与需求量';
+  var DIR_TEXT = { up: '增加', down: '减少' };
+  var OUTCOME_TEXT = {
+    independent: '独立达到',
+    assisted: '有帮助的练习结果',
+    partial: '部分达到'
+  };
+
+  var MAIN_TASKS = [
+    {
+      id: 'q1',
+      kind: 'main',
+      label: '第 1 题',
+      item: '学习 App 单月订阅',
+      scene: '某虚构的学习 App 提供单月订阅服务，其单月订阅价格由 20 元涨到 30 元。订阅套餐内容、替代品价格、用户收入与偏好以及其他条件均保持不变，需求关系仍由同一条通常向下倾斜的需求曲线描述。',
+      before: 20,
+      after: 30,
+      ask: '在上述条件下，这款学习 App 单月订阅的需求量会增加还是减少？'
+    },
+    {
+      id: 'q2',
+      kind: 'main',
+      label: '第 2 题',
+      item: '在线自习室月度会员',
+      scene: '某虚构的在线自习室平台提供月度会员服务，其月度会员价格由 15 元涨到 25 元。会员套餐包含的服务内容、替代品价格、用户收入与偏好以及其他条件均保持不变，需求关系仍由同一条通常向下倾斜的需求曲线描述。',
+      before: 15,
+      after: 25,
+      ask: '换到这个新产品后，该月度会员的需求量会增加还是减少？'
+    }
+  ];
+
+  var REVIEW_TASKS = [
+    {
+      id: 'r1',
+      kind: 'review',
+      label: '复核题 1',
+      item: '电子书畅读月卡',
+      scene: '某虚构的电子书平台提供畅读月卡，月卡价格由 30 元降到 24 元。月卡包含的书目范围、替代品价格、用户收入与偏好以及其他条件均保持不变，需求关系仍由同一条通常向下倾斜的需求曲线描述。',
+      before: 30,
+      after: 24,
+      ask: '在这道复核新题中，该畅读月卡的需求量会增加还是减少？'
+    },
+    {
+      id: 'r2',
+      kind: 'review',
+      label: '复核题 2',
+      item: '生鲜配送月卡',
+      scene: '某虚构的生鲜平台销售配送月卡，月卡价格由 18 元降到 12 元。配送权益、替代品价格、用户收入与偏好以及其他条件均保持不变，需求关系仍由同一条通常向下倾斜的需求曲线描述。',
+      before: 18,
+      after: 12,
+      ask: '换到这个新场景，该配送月卡的需求量会增加还是减少？'
+    },
+    {
+      id: 'r3',
+      kind: 'review',
+      label: '复核题 3',
+      item: '音乐服务单人月卡',
+      scene: '某虚构的音乐平台提供单人月卡订阅，月卡价格由 22 元降到 16 元。曲库权益、替代品价格、用户收入与偏好以及其他条件均保持不变，需求关系仍由同一条通常向下倾斜的需求曲线描述。',
+      before: 22,
+      after: 16,
+      ask: '请判断：在这组新条件下，该单人月卡的需求量会增加还是减少？'
+    },
+    {
+      id: 'r4',
+      kind: 'review',
+      label: '复核题 4',
+      item: '共享工位单日体验券',
+      scene: '某虚构的共享办公空间出售单日工位体验券，体验券价格由 40 元涨到 50 元。券内权益、替代品价格、用户收入与偏好以及其他条件均保持不变，需求关系仍由同一条通常向下倾斜的需求曲线描述。',
+      before: 40,
+      after: 50,
+      ask: '在这个全新情境里，该体验券的需求量会增加还是减少？'
+    },
+    {
+      id: 'r5',
+      kind: 'review',
+      label: '复核题 5',
+      item: '专题微课单门课程',
+      scene: '某虚构的在线课堂出售一门专题微课，单门课程价格由 60 元降到 45 元。课程内容、替代品价格、用户收入与偏好以及其他条件均保持不变，需求关系仍由同一条通常向下倾斜的需求曲线描述。',
+      before: 60,
+      after: 45,
+      ask: '在这道复核题中，该专题微课的需求量会增加还是减少？'
+    }
+  ];
+
+  var TASK_BY_ID = {};
+  MAIN_TASKS.concat(REVIEW_TASKS).forEach(function (t) { TASK_BY_ID[t.id] = t; });
+
+  var PRICE_UP_WORDS = ['上升', '上涨', '提高', '上调', '涨到', '升到', '升高', '加价'];
+  var PRICE_DOWN_WORDS = ['下降', '下跌', '降低', '下调', '降到', '跌到', '滑落', '减价'];
+  var QTY_UP_WORDS = ['增加', '增多', '上升', '增大', '变多', '提高'];
+  var QTY_DOWN_WORDS = ['减少', '下降', '降低', '减小', '变少', '下跌'];
+  var CLAUSE_SPLIT = /[，。；,;.!！？\n（）()：:]|因为|由于|随着|当|所以|因此|导致|使得|使/;
+
+  var params = new URLSearchParams(location.search);
+  var rawDemo = params.get('demo');
+  var demoParam = (rawDemo === 'resume' || rawDemo === 'independent' || rawDemo === 'assisted') ? rawDemo : null;
+
+  var state = {
+    view: 'home',
+    attempts: [],
+    submittedIds: new Set(),
+    usedIds: new Set(),
+    helpByTask: Object.create(null),
+    drafts: Object.create(null),
+    currentTaskId: null,
+    viewedSeq: null,
+    lessonCompleted: false
+  };
+
+  var viewEl = document.getElementById('view');
+
+  function h(tag, props) {
+    var node = document.createElement(tag);
+    props = props || {};
+    Object.keys(props).forEach(function (k) {
+      var v = props[k];
+      if (v === null || v === undefined || v === false) return;
+      if (k === 'class') node.className = v;
+      else if (k === 'text') node.textContent = v;
+      else if (k === 'value') node.value = v;
+      else if (k === 'checked') node.checked = !!v;
+      else if (k === 'disabled') node.disabled = !!v;
+      else if (k.slice(0, 2) === 'on' && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v);
+      else node.setAttribute(k, v === true ? '' : String(v));
+    });
+    for (var i = 2; i < arguments.length; i++) {
+      appendKids(node, arguments[i]);
+    }
+    return node;
+  }
+
+  function appendKids(node, kid) {
+    if (kid === null || kid === undefined || kid === false) return;
+    if (Array.isArray(kid)) {
+      kid.forEach(function (sub) { appendKids(node, sub); });
+    } else if (typeof kid === 'string' || typeof kid === 'number') {
+      node.appendChild(document.createTextNode(String(kid)));
+    } else {
+      node.appendChild(kid);
+    }
+  }
+
+  function clearEl(el) {
+    while (el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  function replaceEl(el, child) {
+    clearEl(el);
+    if (child) el.appendChild(child);
+  }
+
+  function expectedDirOf(task) {
+    return task.after > task.before ? 'down' : 'up';
+  }
+
+  function priceUpOf(task) {
+    return task.after > task.before;
+  }
+
+  function findAffirmed(text, words) {
+    var best = null;
+    words.forEach(function (w) {
+      var from = 0;
+      while (true) {
+        var idx = text.indexOf(w, from);
+        if (idx === -1) break;
+        var before = text.slice(Math.max(0, idx - 5), idx);
+        var negated = /(不|没|未|无|非)[^，。；,;.!！？\n]{0,3}$/.test(before);
+        if (!negated) {
+          if (!best || idx < best.index || (idx === best.index && w.length > best.word.length)) {
+            best = { word: w, index: idx };
+          }
+          break;
+        }
+        from = idx + w.length;
+      }
+    });
+    return best;
+  }
+
+  function entityWindows(text, re) {
+    var afterWins = [];
+    var beforeWins = [];
+    var seenAfter = Object.create(null);
+    var seenBefore = Object.create(null);
+    var m;
+    while ((m = re.exec(text)) !== null) {
+      var end = m.index + m[0].length;
+      var afterRaw = text.slice(end, end + 14).split(CLAUSE_SPLIT)[0];
+      var beforeRaw = text.slice(Math.max(0, m.index - 8), m.index).split(CLAUSE_SPLIT).pop();
+      var a = afterRaw.replace(/^[\s，。；、,]+|[\s，。；、,]+$/g, '');
+      var b = beforeRaw.replace(/^[\s，。；、,]+|[\s，。；、,]+$/g, '');
+      if (a && !seenAfter[a]) {
+        seenAfter[a] = true;
+        afterWins.push(a);
+      }
+      if (b && !seenBefore[b]) {
+        seenBefore[b] = true;
+        beforeWins.push(b);
+      }
+    }
+    return { afterWins: afterWins, beforeWins: beforeWins };
+  }
+
+  function findInWindows(windows, words) {
+    for (var i = 0; i < windows.length; i++) {
+      var hit = findAffirmed(windows[i], words);
+      if (hit) return { word: hit.word, window: windows[i] };
+    }
+    return null;
+  }
+
+  function findEntityDirection(text, re, dirWords, oppWords) {
+    var wins = entityWindows(text, re);
+    var dirHit = findInWindows(wins.afterWins, dirWords);
+    if (!dirHit) dirHit = findInWindows(wins.beforeWins, dirWords);
+    var oppHit = findInWindows(wins.afterWins, oppWords);
+    if (!oppHit && !dirHit) oppHit = findInWindows(wins.beforeWins, oppWords);
+    return { dirHit: dirHit, oppHit: oppHit };
+  }
+
+  function evaluateReason(task, reason) {
+    var text = String(reason);
+    var priceUp = priceUpOf(task);
+    var expectedDir = expectedDirOf(task);
+    var qtyDown = expectedDir === 'down';
+    var priceDirWords = priceUp ? PRICE_UP_WORDS : PRICE_DOWN_WORDS;
+    var qtyDirWords = qtyDown ? QTY_DOWN_WORDS : QTY_UP_WORDS;
+    var qtyOppWords = qtyDown ? QTY_UP_WORDS : QTY_DOWN_WORDS;
+
+    var priceCueMatch = text.match(/价格|售价/);
+    var qtyCueMatch = text.match(/需求量|购买量/);
+    var pEval = findEntityDirection(text, /价格|售价/g, priceDirWords, priceUp ? PRICE_DOWN_WORDS : PRICE_UP_WORDS);
+    var qEval = findEntityDirection(text, /需求量|购买量/g, qtyDirWords, qtyOppWords);
+    var priceHit = pEval.dirHit;
+    var qtyHit = qEval.dirHit;
+    var qtyOppHit = qEval.oppHit;
+
+    var cues = [
+      {
+        label: '提到「价格／售价」',
+        ok: !!priceCueMatch,
+        detail: priceCueMatch ? '命中「' + priceCueMatch[0] + '」' : '没有出现「价格」或「售价」'
+      },
+      {
+        label: '提到「需求量／购买量」',
+        ok: !!qtyCueMatch,
+        detail: qtyCueMatch ? '命中「' + qtyCueMatch[0] + '」' : '没有出现「需求量」或「购买量」'
+      },
+      {
+        label: '在「价格／售价」近邻写出本题价格变化方向（本题价格' + (priceUp ? '上升' : '下降') + '）',
+        ok: !!priceHit,
+        detail: priceHit
+          ? '在价格表述「' + priceHit.window + '」处匹配到「' + priceHit.word + '」（否定词后的词不计）'
+          : '未在「价格／售价」近邻匹配到「' + (priceUp ? '上升／上涨／提高' : '下降／降低／下调') + '」类方向词，或词前紧邻否定词'
+      },
+      {
+        label: '在「需求量／购买量」近邻写出需求量预期方向（本题应为「' + DIR_TEXT[expectedDir] + '」）',
+        ok: !!qtyHit,
+        detail: qtyHit
+          ? '在需求量表述「' + qtyHit.window + '」处匹配到「' + qtyHit.word + '」'
+          : '在「需求量／购买量」近邻未匹配到「' + (qtyDown ? '减少／下降／降低' : '增加／增多／上升') + '」类方向词'
+      },
+      {
+        label: '未在需求量表述近邻把需求量方向说反',
+        ok: !qtyOppHit,
+        detail: qtyOppHit
+          ? '在需求量表述「' + qtyOppHit.window + '」处发现相反方向词「' + qtyOppHit.word + '」'
+          : '未在需求量表述近邻发现相反方向词'
+      }
+    ];
+
+    var metCount = cues.filter(function (c) { return c.ok; }).length;
+    return { met: cues.every(function (c) { return c.ok; }), cues: cues, metCount: metCount };
+  }
+
+  function nextMainTask() {
+    for (var i = 0; i < MAIN_TASKS.length; i++) {
+      if (!state.submittedIds.has(MAIN_TASKS[i].id)) return MAIN_TASKS[i];
+    }
+    return null;
+  }
+
+  function nextReviewTask(fromTask) {
+    var unused = REVIEW_TASKS.filter(function (t) { return !state.usedIds.has(t.id); });
+    if (!unused.length) return null;
+    var fromPriceUp = priceUpOf(fromTask);
+    for (var i = 0; i < unused.length; i++) {
+      if (priceUpOf(unused[i]) !== fromPriceUp) return unused[i];
+    }
+    return unused[0];
+  }
+
+  function computeNextStep(task, outcome, dirMet) {
+    var mainNext = nextMainTask();
+    if (outcome === 'independent') {
+      if (mainNext) {
+        return {
+          nextKind: 'task',
+          nextTargetId: mainNext.id,
+          nextLabel: '继续下一题',
+          nextCaption: '本题方向与理由均满足且未使用帮助，记为独立达到。下一步进入尚未做过的「' + mainNext.label + '」，只有打开新题后才会出现作答框。'
+        };
+      }
+      return {
+        nextKind: 'finish',
+        nextTargetId: null,
+        nextLabel: '完成这次演示',
+        nextCaption: '主线练习已全部完成。下一步进入本次演示的结束小结，不会回到已交题目重做。'
+      };
+    }
+    var review = nextReviewTask(task);
+    if (review) {
+      var why = outcome === 'assisted'
+        ? '本题查看过帮助，正确表现保留为「有帮助的练习结果」，但还不能当作独立掌握的证据。'
+        : (dirMet ? '本题方向选对了，但理由还不充分，需要在下一道新题里重新说清因果关系。' : '本题方向判断还需要巩固，换一道新题继续练习。');
+      return {
+        nextKind: 'task',
+        nextTargetId: review.id,
+        nextLabel: '做一道复核题',
+        nextCaption: why + ' 复核题使用全新虚构产品情境与全新价格数值（优先与上题相反的价格变化方向，上题涨价则优先降价）；帮助状态按题归零，新复核题从「未使用帮助」开始。'
+      };
+    }
+    if (mainNext) {
+      return {
+        nextKind: 'task',
+        nextTargetId: mainNext.id,
+        nextLabel: '继续下一题',
+        nextCaption: '本演示内置的全新复核题已全部用过。为了不让你重复交同一道题，这里进入尚未做过的「' + mainNext.label + '」。'
+      };
+    }
+    return {
+      nextKind: 'finish',
+      nextTargetId: null,
+      nextLabel: '完成这次演示',
+      nextCaption: '本演示可用的未见过的新题都已完成。下一步进入结束状态小结，不再循环重答旧题。'
+    };
+  }
+
+  function buildAttempt(task, chosenDir, reason, helpUsed, isPreset, stopNote) {
+    var expectedDir = expectedDirOf(task);
+    var dirMet = chosenDir === expectedDir;
+    var r = evaluateReason(task, reason);
+    var outcome = (!dirMet || !r.met) ? 'partial' : (helpUsed ? 'assisted' : 'independent');
+    var summary = '';
+    if (outcome === 'independent') {
+      summary = '方向判断正确，理由说清了自身价格与需求量的反向变化关系，且本题没有查看帮助。本次记为本题范围内的独立表现（只说明这道题，不等于已经长期掌握，也不代表能预测真实销量）。';
+    } else if (outcome === 'assisted') {
+      summary = '方向与理由本身都达到了本题要求，但你在本题交卷前查看过导师提示，因此记为「有帮助的练习结果」，不作为独立掌握的证据，需要用没见过的新题检验独立说明。';
+    } else if (dirMet && !r.met) {
+      summary = '方向选对了（在其他条件不变、同一条需求曲线下，需求量确实会' + DIR_TEXT[expectedDir] + '），但理由还不充分：选对选项不能替代解释，理由需写清价格与需求量各自的变化方向。';
+    } else if (!dirMet && r.met) {
+      summary = '你的理由文字描述了正确的价格与需求量方向关系，但你选择的需求量方向（「' + DIR_TEXT[chosenDir] + '」）与实际方向（「' + DIR_TEXT[expectedDir] + '」）不一致，选项和解释之间存在矛盾。';
+    } else {
+      summary = '方向判断和理由表达都还没达到本题标准。可以先看下面的分项解释，再用一道新题练习；本题交卷后不能重交。';
+    }
+    return {
+      seq: state.attempts.length + 1,
+      taskId: task.id,
+      kind: task.kind,
+      taskLabel: task.label,
+      scene: task.scene,
+      item: task.item,
+      before: task.before,
+      after: task.after,
+      expectedDir: expectedDir,
+      chosenDir: chosenDir,
+      reason: reason,
+      helpUsed: !!helpUsed,
+      dirMet: dirMet,
+      reasonMet: r.met,
+      cues: r.cues,
+      metCount: r.metCount,
+      outcome: outcome,
+      outcomeLabel: OUTCOME_TEXT[outcome],
+      outcomeSummary: summary,
+      isPreset: !!isPreset,
+      stopNote: stopNote || ''
+    };
+  }
+
+  function attachNext(attempt, task) {
+    var next = computeNextStep(task, attempt.outcome, attempt.dirMet);
+    attempt.nextKind = next.nextKind;
+    attempt.nextTargetId = next.nextTargetId;
+    attempt.nextLabel = next.nextLabel;
+    attempt.nextCaption = next.nextCaption;
+  }
+
+  function resetSession() {
+    state.attempts = [];
+    state.submittedIds = new Set();
+    state.usedIds = new Set();
+    state.helpByTask = Object.create(null);
+    state.drafts = Object.create(null);
+    state.currentTaskId = null;
+    state.viewedSeq = null;
+    state.lessonCompleted = false;
+  }
+
+  function initPreset(demoKey) {
+    resetSession();
+    var task = TASK_BY_ID.q1;
+    state.submittedIds.add(task.id);
+    state.usedIds.add(task.id);
+    var attempt;
+    if (demoKey === 'resume') {
+      state.helpByTask[task.id] = false;
+      attempt = buildAttempt(
+        task,
+        'down',
+        '因为价格变了。',
+        false,
+        true,
+        '上一次学习停在主线第 1 题的已交卷结果页：预设答卷的结果为「部分达到」（方向选对，理由只说了价格变了，没有说清需求量怎么变、为什么变），尚未做复核，也还没进入第 2 题。这份原答与结果来自静态预设，不是你刚输入的内容。'
+      );
+    } else if (demoKey === 'independent') {
+      state.helpByTask[task.id] = false;
+      attempt = buildAttempt(
+        task,
+        'down',
+        '价格上升，需求量减少，因为其他条件不变，沿同一条需求曲线移动。',
+        false,
+        true,
+        '当前停在预设主线第 1 题的已交卷结果页（demo=independent）：未使用帮助，方向与理由均满足，结论「独立达到」。刷新此地址只会从静态代码重新载入同一份预设数据，不新增记录，也不保存你的输入。'
+      );
+    } else {
+      state.helpByTask[task.id] = true;
+      attempt = buildAttempt(
+        task,
+        'down',
+        '价格上升，需求量减少，因为其他条件不变，沿同一条需求曲线移动。',
+        true,
+        true,
+        '当前停在预设主线第 1 题的已交卷结果页（demo=assisted）：题面、所选方向与理由原文和 demo=independent 完全相同，仅因作答前查看过导师提示而记为「有帮助的练习结果」。刷新此地址只会重新载入同一份静态预设。'
+      );
+    }
+    state.attempts.push(attempt);
+    attachNext(attempt, task);
+    state.viewedSeq = attempt.seq;
+    state.currentTaskId = null;
+    state.view = 'result';
+  }
+
+  function currentAttempt() {
+    for (var i = 0; i < state.attempts.length; i++) {
+      if (state.attempts[i].seq === state.viewedSeq) return state.attempts[i];
+    }
+    return null;
+  }
+
+  function openPractice(taskId) {
+    var task = TASK_BY_ID[taskId];
+    if (!task || state.submittedIds.has(taskId)) return false;
+    state.currentTaskId = taskId;
+    state.usedIds.add(taskId);
+    if (!state.drafts[taskId]) state.drafts[taskId] = { direction: '', reason: '' };
+    state.view = 'practice';
+    return true;
+  }
+
+  function makeProgressBar(done, total, label) {
+    var pct = total > 0 ? Math.round((done / total) * 100) : 0;
+    return h('div', {
+      class: 'pbar',
+      role: 'progressbar',
+      'aria-label': label,
+      'aria-valuemin': '0',
+      'aria-valuemax': String(total),
+      'aria-valuenow': String(done)
+    }, h('div', { class: 'pbar-fill', style: 'width:' + pct + '%' }));
+  }
+
+  function priceBarRow(label, price, maxPrice, isAfter) {
+    var widthPct = maxPrice > 0 ? Math.round((price / maxPrice) * 100) : 0;
+    return h('div', { class: 'p-row' },
+      h('span', { text: label }),
+      h('div', { class: 'track', 'aria-hidden': 'true' },
+        h('div', { class: isAfter ? 'fill after' : 'fill', style: 'width:' + widthPct + '%' })
+      ),
+      h('span', { class: 'p-val', text: price + ' 元' })
+    );
+  }
+
+  function buildHome() {
+    var frag = h('section', { class: 'card', 'aria-labelledby': 'homeTitle' },
+      h('div', { class: 'eyebrow', text: '当前学习主题' }),
+      h('h1', { class: 'view-title', id: 'homeTitle', tabindex: '-1', text: TOPIC }),
+      h('p', { class: 'lede', text: '学习目标：学会判断商品自身价格变化时需求量如何变化，并能用「价格」与「需求量」的变化方向把理由说清楚。第一次学习可以先看短讲解，已有基础可以直接练习。' }),
+      h('p', { class: 'scope-note', text: '当前试用仅开放「' + TOPIC + '」这一个题域：只讨论其他条件不变、同一条需求曲线上由商品自身价格变化引起的需求量变化，不讨论需求曲线本身移动，不预测真实商品销量，也不提供价格建议。' }),
+      h('div', { class: 'home-entries' },
+        h('div', { class: 'entry-option' },
+          h('button', {
+            type: 'button',
+            class: 'primary big',
+            text: '先学一下',
+            onclick: function () {
+              resetSession();
+              state.view = 'lesson';
+              renderView(true);
+            }
+          }),
+          h('p', { text: '第一次学习：先用一个例子理解，再做新题。' })
+        ),
+        h('div', { class: 'entry-option' },
+          h('button', {
+            type: 'button',
+            class: 'btn big',
+            text: '直接练习',
+            onclick: function () {
+              resetSession();
+              openPractice('q1');
+              renderView(true);
+            }
+          }),
+          h('p', { text: '已有基础：直接判断需求量方向并填写理由。' })
+        )
+      ),
+      h('div', { class: 'home-secondary' },
+        h('a', { class: 'btn', href: '?demo=resume', text: '续学演示' }),
+        h('p', { text: '从预设停点恢复：第 1 题已交卷，结果为「部分达到」待复核（演示数据，不是你本人的历史）。' })
+      )
+    );
+    if (state.attempts.length > 0) {
+      frag.appendChild(h('p', { class: 'tiny', style: 'margin-top:12px', text: '本页内存中已有 ' + state.attempts.length + ' 份交卷记录，点击「先学一下」或「直接练习」都会开启全新一轮并清空这些内存记录。' }));
+    }
+    return frag;
+  }
+
+  function buildLesson() {
+    var card = h('section', { class: 'card', 'aria-labelledby': 'lessonTitle' });
+
+    card.appendChild(h('p', { class: 'eyebrow', text: '首次学习 · 短讲解' }));
+    card.appendChild(h('h1', { class: 'view-title', id: 'lessonTitle', tabindex: '-1', text: '先学一下：价格变化与需求量' }));
+    card.appendChild(h('p', { class: 'lede', text: '先用一个例子理解，再换一道新题自己判断。这里不需要作答，看懂后再继续。' }));
+
+    card.appendChild(h('section', { class: 'result-block', 'aria-labelledby': 'lessonConceptTitle' },
+      h('div', { class: 'block-head' }, h('h2', { id: 'lessonConceptTitle', text: '1. 先分清：什么是需求量' })),
+      h('p', { text: '需求量是在某一价格和时期内，消费者愿意且能够购买的数量。接下来要比较的是购买数量怎样变化，不是价格本身怎么变，也不是整条需求曲线向哪边移动。' })
+    ));
+
+    card.appendChild(h('section', { class: 'scene', 'aria-labelledby': 'lessonExampleTitle' },
+      h('div', { class: 'mini-label', text: '完全虚构的生活例子（演示数据）' }),
+      h('h2', { class: 'qline', id: 'lessonExampleTitle', text: '2. 看一个例子：柠檬水涨价了' }),
+      h('p', { class: 'scene-text', text: '一家虚构的社区饮品店把柠檬水从每杯 10 元涨到 12 元。配方、杯量、替代品价格、顾客收入与偏好以及其他条件均保持不变，需求关系仍由同一条通常向下倾斜的需求曲线描述。' }),
+      h('div', { class: 'price-panel' },
+        h('div', { class: 'target-row' },
+          h('span', { class: 'small', text: '示例商品' }),
+          h('strong', { class: 'item-name', text: '「社区饮品店柠檬水」' })
+        ),
+        h('div', { class: 'target-row', style: 'margin-bottom:4px' },
+          h('span', { class: 'small', text: '自身价格变化' }),
+          h('span', { class: 'price-change', text: '10 元 → 12 元' })
+        ),
+        priceBarRow('变化前价格', 10, 12, false),
+        priceBarRow('变化后价格', 12, 12, true)
+      )
+    ));
+
+    card.appendChild(h('section', { class: 'result-block', 'aria-labelledby': 'lessonRuleTitle' },
+      h('div', { class: 'block-head' }, h('h2', { id: 'lessonRuleTitle', text: '3. 怎样判断需求量方向' })),
+      h('ol', { class: 'lesson-steps' },
+        h('li', {}, h('strong', { text: '先看自身价格：' }), '柠檬水从 10 元涨到 12 元，价格上升。'),
+        h('li', {}, h('strong', { text: '再看前提：' }), '其他条件不变，所以这是沿同一条需求曲线移动，不是需求曲线本身移动。'),
+        h('li', {}, h('strong', { text: '最后看需求量：' }), '沿同一条通常向下倾斜的需求曲线，价格上升对应需求量减少。')
+      ),
+      h('p', { style: 'margin-top:10px', text: '反过来，如果商品自身价格下降，其他条件仍保持不变，那么需求量增加。这里只判断题设下的方向，不预测真实销量。' })
+    ));
+
+    card.appendChild(h('section', { class: 'result-block', 'aria-labelledby': 'lessonReasonTitle' },
+      h('div', { class: 'block-head' }, h('h2', { id: 'lessonReasonTitle', text: '4. 练习时怎样写理由' })),
+      h('p', { text: '分别写清价格怎样变、需求量怎样变，以及其他条件不变、沿同一条需求曲线移动的前提。只写「价格变了」没有把理由说完整。这个例子可以写成：' }),
+      h('div', { class: 'verbatim', text: '柠檬水价格上升，需求量减少，因为其他条件不变，沿同一条需求曲线移动。' }),
+      h('p', { class: 'small', style: 'margin-top:8px', text: '换新题后，要根据新题的商品和价格方向，用自己的话解释，不照抄示例中的商品或数值。' })
+    ));
+
+    card.appendChild(h('div', { class: 'rule-note' },
+      h('strong', { text: '短讲解与题内帮助的区别：' }),
+      '这是进入练习前的通用教学，不计入某一道题的「我卡住了」帮助记录。新题显示「本题未使用帮助」时，只表示你还没有打开这道题的专属导师提示。'
+    ));
+
+    card.appendChild(h('div', { class: 'next-box' },
+      h('button', {
+        type: 'button',
+        class: 'primary big',
+        id: 'lessonPracticeBtn',
+        text: '做一道新题',
+        onclick: function () {
+          if (openPractice('q1')) {
+            state.lessonCompleted = true;
+            renderView(true);
+          }
+        }
+      }),
+      h('p', { text: '下一步换成「学习 App 单月订阅」的新情境，价格从 20 元涨到 30 元。由你选择需求量方向并填写理由；不会沿用柠檬水的情境和数值。' })
+    ));
+
+    card.appendChild(buildBackHomeRow(false));
+    return card;
+  }
+
+  function buildHintBox(task, withIds) {
+    var box = h('div', { class: 'hint-box', id: withIds ? 'hintBox' : null },
+      h('h2', { class: 'hint-title', id: withIds ? 'hintTitle' : null, tabindex: '-1', text: '导师提示（本题已使用帮助）' }),
+      h('p', { text: '先分清题目问的是哪个量：题目问的是需求量（购买量）怎样变化，不是价格本身怎么变，也不是整条需求曲线向哪边移动。在其他条件不变时，商品自身价格变化引起的是沿同一条需求曲线移动。' }),
+      h('p', { text: '本题中「' + task.item + '」的价格从 ' + task.before + ' 元变为 ' + task.after + ' 元（价格' + (priceUpOf(task) ? '上升' : '下降') + '）。在同一条通常向下倾斜的需求曲线上，价格与需求量沿曲线反向变化：价格上升对应需求量减少，价格下降对应需求量增加。这只是题设条件下的方向关系，不是对真实商品销量的预测。' }),
+      h('p', { text: '写理由时把因果关系连成一句：先写本题价格怎样变（句中出现「价格」或「售价」以及上升／下降方向），再写需求量怎样变（句中出现「需求量」或「购买量」以及增加／减少方向），并点明其他条件不变、沿同一条需求曲线移动。注意不要把沿曲线移动说成需求曲线移动，也不要只写「价格变了」。' }),
+      h('p', { class: 'hint-keep', text: '记录说明：本题已标记「本题已使用帮助」。这个标记会在本题作答、交卷结果和历史中一直保留；修改选项或理由不会把它改回未使用帮助。' })
+    );
+    return box;
+  }
+
+  function buildPractice() {
+    var task = TASK_BY_ID[state.currentTaskId];
+    var draft = state.drafts[task.id];
+    var helpUsed = !!state.helpByTask[task.id];
+    var maxPrice = Math.max(task.before, task.after);
+
+    var card = h('section', { class: 'card', 'aria-labelledby': 'practiceTitle' });
+
+    var helpBadgeSlot = h('div', { id: 'helpBadgeSlot' });
+    var subHelpSpan = h('span', { text: helpUsed ? '本题当前已使用帮助' : '本题当前未使用帮助' });
+    function renderHelpBadge() {
+      replaceEl(helpBadgeSlot, helpUsed
+        ? h('span', { class: 'tag warn', text: '本题已使用帮助' })
+        : h('span', { class: 'small', text: '本题未使用帮助' }));
+      subHelpSpan.textContent = helpUsed ? '本题当前已使用帮助' : '本题当前未使用帮助';
+    }
+    renderHelpBadge();
+
+    card.appendChild(h('p', { class: 'topic-line', text: '学习主题：' + TOPIC }));
+    card.appendChild(h('div', { class: 'meta-row' },
+      h('div', { class: 'meta-tags' },
+        h('span', { class: 'tag' + (task.kind === 'review' ? ' warn' : ''), text: task.kind === 'review' ? '复核题 · 全新情境' : task.label + ' / 共 ' + MAIN_TASKS.length + ' 题主线' }),
+        task.kind === 'review' ? h('span', { class: 'tiny', text: task.label }) : null
+      ),
+      helpBadgeSlot
+    ));
+
+    card.appendChild(h('h1', { class: 'view-title', id: 'practiceTitle', tabindex: '-1', text: task.kind === 'review' ? '复核练习：判断新题的需求量变化' : '练习：判断需求量的变化方向' }));
+
+    card.appendChild(h('p', { class: 'subnote', style: 'margin-bottom:10px' }, task.kind === 'review'
+      ? h('span', {}, '全新情境与价格数值，帮助按题归零：', subHelpSpan, '。')
+      : '先独立作答；本题只能交卷一次，交卷后不能重交。'));
+
+    card.appendChild(h('div', { class: 'scene', style: 'margin:10px 0 12px' },
+      h('div', { class: 'mini-label', text: '完全虚构的产品情境（演示数据）' }),
+      h('p', { class: 'scene-text', text: task.scene }),
+      h('div', { class: 'price-panel' },
+        h('div', { class: 'target-row' },
+          h('span', { class: 'small', text: '练习对象（商品或服务）' }),
+          h('strong', { class: 'item-name', text: '「' + task.item + '」' })
+        ),
+        h('div', { class: 'target-row', style: 'margin-bottom:4px' },
+          h('span', { class: 'small', text: '自身价格变化' }),
+          h('span', { class: 'price-change', text: task.before + ' 元 → ' + task.after + ' 元' })
+        ),
+        priceBarRow('变化前价格', task.before, maxPrice, false),
+        priceBarRow('变化后价格', task.after, maxPrice, true)
+      ),
+      h('p', { class: 'qline', text: task.ask })
+    ));
+
+    var form = h('form', { id: 'answerForm', novalidate: true });
+
+    var formError = h('div', { class: 'error-box', id: 'formError', role: 'alert', hidden: true });
+    form.appendChild(formError);
+
+    var dirError = h('p', { class: 'field-error', id: 'dirError', hidden: true });
+    var inputUp = h('input', { type: 'radio', name: 'direction', value: 'up', checked: draft.direction === 'up' });
+    var inputDown = h('input', { type: 'radio', name: 'direction', value: 'down', checked: draft.direction === 'down' });
+    var cardUp = h('label', { class: 'dir-card' + (draft.direction === 'up' ? ' chosen' : '') }, inputUp, h('span', { text: '增加' }));
+    var cardDown = h('label', { class: 'dir-card' + (draft.direction === 'down' ? ' chosen' : '') }, inputDown, h('span', { text: '减少' }));
+
+    function maybeClearFormError() {
+      var hasDir = inputUp.checked || inputDown.checked;
+      var hasReason = reasonInput.value.replace(/[\s\u200B\uFEFF]/g, '') !== '';
+      if (hasDir && hasReason) formError.hidden = true;
+    }
+
+    function syncDirCards() {
+      cardUp.classList.toggle('chosen', inputUp.checked);
+      cardDown.classList.toggle('chosen', inputDown.checked);
+      draft.direction = inputUp.checked ? 'up' : (inputDown.checked ? 'down' : '');
+      if (draft.direction) {
+        dirError.hidden = true;
+        dirError.textContent = '';
+        fieldset.removeAttribute('aria-invalid');
+      }
+      maybeClearFormError();
+    }
+    inputUp.addEventListener('change', syncDirCards);
+    inputDown.addEventListener('change', syncDirCards);
+
+    var fieldset = h('fieldset', { class: 'dir-field', 'aria-describedby': 'dirError' },
+      h('legend', { text: '需求量方向（请选择增加或减少）' }),
+      h('div', { class: 'dir-grid' }, cardUp, cardDown),
+      dirError
+    );
+    form.appendChild(fieldset);
+
+    var reasonInput = h('textarea', {
+      id: 'reasonInput',
+      name: 'reason',
+      rows: '4',
+      maxlength: '600',
+      placeholder: '用自己的话写：商品自身价格怎么变，需求量又怎样沿同一条需求曲线变化…',
+      'aria-describedby': 'reasonHint reasonError'
+    });
+    reasonInput.value = draft.reason;
+    reasonInput.addEventListener('input', function () {
+      draft.reason = reasonInput.value;
+      if (reasonInput.value.replace(/[\s\u200B\uFEFF]/g, '') !== '') {
+        reasonInput.setAttribute('aria-invalid', 'false');
+        reasonError.hidden = true;
+      }
+      maybeClearFormError();
+    });
+
+    var reasonError = h('p', { class: 'field-error', id: 'reasonError', hidden: true });
+    form.appendChild(h('label', { class: 'reason-label', for: 'reasonInput', text: '填写理由' }));
+    form.appendChild(h('p', { class: 'reason-hint', id: 'reasonHint', text: '说明价格变化与需求量变化的关系（只写「价格变了」或空泛文字不算充分；不要把沿需求曲线移动说成需求曲线移动）。' }));
+    form.appendChild(reasonInput);
+    form.appendChild(reasonError);
+
+    var hintRegion = h('div', { id: 'hintRegion', 'aria-live': 'polite' });
+    if (helpUsed) hintRegion.appendChild(buildHintBox(task, true));
+    form.appendChild(hintRegion);
+
+    var helpBtn = h('button', {
+      type: 'button',
+      class: 'btn' + (helpUsed ? ' used' : ''),
+      id: 'helpBtn',
+      text: helpUsed ? '已查看导师提示' : '我卡住了',
+      'aria-disabled': helpUsed ? 'true' : null
+    });
+
+    helpBtn.addEventListener('click', function () {
+      if (helpUsed || state.helpByTask[task.id]) return;
+      helpUsed = true;
+      state.helpByTask[task.id] = true;
+      renderHelpBadge();
+      helpBtn.classList.add('used');
+      helpBtn.textContent = '已查看导师提示';
+      helpBtn.setAttribute('aria-disabled', 'true');
+      replaceEl(hintRegion, buildHintBox(task, true));
+      renderFolds();
+      var titleEl = document.getElementById('hintTitle');
+      if (titleEl) {
+        titleEl.focus({ preventScroll: true });
+        titleEl.scrollIntoView({ block: 'nearest' });
+      }
+    });
+
+    form.appendChild(h('div', { class: 'form-actions', style: 'margin-top:14px' },
+      helpBtn,
+      h('button', { type: 'submit', class: 'primary', text: '提交答案' })
+    ));
+
+    form.appendChild(h('details', { class: 'orig-fold', style: 'margin-top:12px' },
+      h('summary', { style: 'font-size:13px', text: '查看评分规则说明（固定演示规则）' }),
+      h('div', { class: 'rule-note', style: 'margin:0 12px 12px' },
+        h('strong', { text: '透明的演示规则（固定规则，不支持真正语义评分）：' }),
+        '交卷后立即按写死的规则判定。需求量方向由程序根据本题价格前后数值与「其他条件不变、同一条向下倾斜需求曲线」的假设确定；理由需同时提到「价格／售价」与「需求量／购买量」，在「价格／售价」近邻写出本题价格变化方向（上升／下降类方向词），并在「需求量／购买量」近邻写出需求量变化方向词（只写价格数值或「价格变了」不算），且在需求量表述近邻不出现相反方向词（紧邻「不／没」等否定词的词组不计入）。任意非空文字不会被当作理由充分。具体命中了哪些词，交卷后逐项展示；同义词可能被漏判，正式产品由模型在隔离上下文中评估理由并核对原文引用。'
+      )
+    ));
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var checked = form.querySelector('input[name="direction"]:checked');
+      var dirVal = checked && (checked.value === 'up' || checked.value === 'down') ? checked.value : '';
+      var rawReason = reasonInput.value.slice(0, 600);
+      var blankReason = rawReason.replace(/[\s\u200B\uFEFF]/g, '') === '';
+
+      draft.direction = dirVal;
+      draft.reason = rawReason;
+
+      if (!dirVal || blankReason) {
+        var msgs = [];
+        if (!dirVal) {
+          msgs.push('请选择需求量的方向（增加或减少）。');
+          dirError.textContent = '请选择一个需求量方向后再提交。';
+          dirError.hidden = false;
+          fieldset.setAttribute('aria-invalid', 'true');
+        } else {
+          dirError.hidden = true;
+          fieldset.removeAttribute('aria-invalid');
+        }
+        if (blankReason) {
+          msgs.push('请填写理由，空理由或只有空格不能提交。');
+          reasonError.textContent = '理由不能为空或只有空格，请写下你的解释。';
+          reasonError.hidden = false;
+          reasonInput.setAttribute('aria-invalid', 'true');
+        } else {
+          reasonError.hidden = true;
+          reasonInput.setAttribute('aria-invalid', 'false');
+        }
+        formError.textContent = '暂时不能提交：' + msgs.join(' ');
+        formError.hidden = false;
+        formError.scrollIntoView({ block: 'nearest' });
+        if (!dirVal) inputUp.focus();
+        else reasonInput.focus();
+        return;
+      }
+
+      formError.hidden = true;
+      dirError.hidden = true;
+      reasonError.hidden = true;
+      fieldset.removeAttribute('aria-invalid');
+      reasonInput.setAttribute('aria-invalid', 'false');
+
+      var att = buildAttempt(task, dirVal, rawReason, !!state.helpByTask[task.id], false, '');
+      state.attempts.push(att);
+      state.submittedIds.add(task.id);
+      state.usedIds.add(task.id);
+      attachNext(att, task);
+      delete state.drafts[task.id];
+      state.currentTaskId = null;
+      state.viewedSeq = att.seq;
+      state.view = 'result';
+      renderView(true);
+    });
+
+    card.appendChild(form);
+    card.appendChild(buildBackHomeRow(!!demoParam));
+    return card;
+  }
+
+  function buildBackHomeRow(hasDemo) {
+    return h('div', { class: 'back-row' },
+      h('a', { class: 'plain-link', href: '?', text: '返回主题首页' }),
+      h('span', { class: 'tiny', text: hasDemo
+        ? '将去掉地址栏演示参数并回到空白首页（清空本页内存记录）'
+        : '离开或刷新都会清空本页内存中的草稿与答卷' })
+    );
+  }
+
+  function tagFor(ok, yesText, noText, warnWhenNo) {
+    return h('span', { class: 'tag' + (ok ? '' : (warnWhenNo ? ' warn' : '')), text: ok ? yesText : noText });
+  }
+
+  function buildResult() {
+    var att = currentAttempt();
+    if (!att) {
+      state.view = 'home';
+      return buildHome();
+    }
+    var task = TASK_BY_ID[att.taskId];
+    var card = h('section', { class: 'card', 'aria-labelledby': 'resultTitle' });
+
+    card.appendChild(h('p', { class: 'topic-line', text: '学习主题：' + TOPIC }));
+    card.appendChild(h('div', { class: 'meta-row', style: 'margin-bottom:6px' },
+      h('div', { class: 'meta-tags' },
+        h('span', { class: 'tag', text: '已交卷' }),
+        att.isPreset ? h('span', { class: 'tag neutral', text: '预设答卷' }) : null
+      ),
+      h('span', { class: 'small', text: att.taskLabel + ' · 本题不可重交' })
+    ));
+
+    card.appendChild(h('h1', { class: 'view-title', id: 'resultTitle', tabindex: '-1', style: 'margin:4px 0 6px', text: att.outcomeLabel }));
+
+    var leadText = att.outcome === 'independent'
+      ? '方向正确、理由充分、未使用帮助（仅限本题表现，不等于长期掌握）。'
+      : (att.outcome === 'assisted'
+        ? '方向与理由达标，但本题查看过帮助，需新题检验独立说明。'
+        : (att.dirMet
+          ? '方向选对了，但理由还不充分。'
+          : (att.reasonMet ? '理由方向关系正确，但所选方向与解释不一致。' : '方向和理由都还没达到本题标准。')));
+    card.appendChild(h('p', { class: 'result-lead', text: leadText }));
+
+    var reasonSummary = '';
+    if (att.reasonMet) {
+      reasonSummary = att.dirMet ? '理由达成：已说清价格与需求量的变化关系。' : '理由达成：文字关系正确，但与所选方向选项不一致。';
+    } else {
+      var gaps = [];
+      if (!att.cues[0].ok && !att.cues[1].ok) gaps.push('提到价格和需求量');
+      else {
+        if (!att.cues[0].ok) gaps.push('提到「价格／售价」');
+        if (!att.cues[1].ok) gaps.push('提到「需求量／购买量」');
+      }
+      if (!att.cues[2].ok) gaps.push('写出价格' + (priceUpOf(task) ? '上升' : '下降'));
+      if (!att.cues[3].ok) gaps.push('写出需求量' + DIR_TEXT[att.expectedDir]);
+      if (!att.cues[4].ok) gaps.push('避免把需求量方向说反');
+      reasonSummary = '理由还差：' + gaps.join('、') + '。';
+    }
+
+    card.appendChild(h('div', { class: 'quick-box' },
+      h('div', { class: 'quick-line' },
+        h('span', { text: '需求量方向：所选「' + DIR_TEXT[att.chosenDir] + '」／正确「' + DIR_TEXT[att.expectedDir] + '」' }),
+        tagFor(att.dirMet, '方向满足', '方向未满足', true)
+      ),
+      h('div', { class: 'quick-line' },
+        h('span', { text: reasonSummary })
+      ),
+      h('div', { class: 'quick-line' },
+        h('span', { text: '帮助：' }),
+        att.helpUsed ? h('span', { class: 'tag warn', text: '本题已使用帮助' }) : h('span', { class: 'tag', text: '未使用帮助' })
+      )
+    ));
+
+    card.appendChild(h('div', { class: 'next-box', style: 'margin-top:0;padding-top:0;border-top:0' },
+      h('button', {
+        type: 'button',
+        class: 'primary big',
+        id: 'resultPrimaryBtn',
+        text: att.nextLabel,
+        onclick: function () {
+          if (att.nextKind === 'finish') {
+            state.view = 'done';
+            state.currentTaskId = null;
+            renderView(true);
+          } else if (att.nextTargetId) {
+            if (openPractice(att.nextTargetId)) renderView(true);
+          }
+        }
+      }),
+      h('p', { text: att.nextCaption })
+    ));
+
+    if (att.stopNote) {
+      card.appendChild(h('p', { class: 'tiny', style: 'margin-top:8px', text: att.stopNote.split(/[（：:]/)[0] + '；这是静态预设答卷，刷新只复现原记录，不新增数据。' }));
+    }
+
+    var cueList = h('ul', { class: 'cue-list' });
+    att.cues.forEach(function (c) {
+      cueList.appendChild(h('li', {},
+        h('span', { class: 'cue-mark' + (c.ok ? '' : ' no'), 'aria-hidden': 'true', text: c.ok ? '✓' : '!' }),
+        h('div', { class: 'cue-body' },
+          h('span', { text: (c.ok ? '满足：' : '未满足：') + c.label }),
+          h('small', { text: c.detail })
+        )
+      ));
+    });
+
+    var evalBody = h('div', { class: 'orig-body' },
+      h('div', { class: 'eval-sec' },
+        h('p', { text: att.outcomeSummary })
+      ),
+      h('div', { class: 'eval-sec' },
+        h('h3', { text: '方向与需求曲线关系说明' }),
+        h('p', { text: '本题「' + att.item + '」的自身价格从 ' + att.before + ' 元变为 ' + att.after + ' 元（价格' + (priceUpOf(task) ? '上升' : '下降') + '）。在套餐内容、替代品价格、用户收入与偏好等其他条件不变的前提下，这引起的是沿同一条通常向下倾斜的需求曲线的移动，而不是需求曲线本身的移动；沿曲线看价格与需求量反向变化，所以需求量' + DIR_TEXT[att.expectedDir] + '。这里只判断题设下的变化方向，不预测真实商品销量，也不构成价格建议。' }),
+        !att.dirMet && att.reasonMet
+          ? h('p', { class: 'small', text: '注意：你的理由文字方向关系是对的，但选项选成了「' + DIR_TEXT[att.chosenDir] + '」。下一步复核时请同时核对选项按钮与解释是否一致。' })
+          : null
+      ),
+      h('div', { class: 'eval-sec' },
+        h('h3', { text: '理由关键词命中明细（' + att.metCount + ' / ' + att.cues.length + ' 条）' }),
+        h('p', { class: 'small', text: '固定关键词规则判定：' + (att.reasonMet ? '理由充分' : '理由不充分') + '（5 条全部满足才记为理由充分）。' }),
+        cueList,
+        h('p', { class: 'tiny', text: '演示边界：这是写死的关键词匹配规则，不支持真正的语义评分，不逐字核对句中价格数字是否与题面一致，也不能识别「需求曲线移动」等概念混淆表述。换用同义词可能被漏判，套中这些词也不代表真正理解；它保证任意非空文字或只说「价格变了」不会被误报为理由充分。' })
+      )
+    );
+
+    var helpSec = h('div', { class: 'eval-sec' },
+      h('h3', { text: '帮助解释：' + (att.helpUsed ? '本题已使用帮助' : '未使用帮助') })
+    );
+    if (att.helpUsed) {
+      helpSec.appendChild(h('p', { text: '本题交卷前点击过「我卡住了」并查看了导师提示。这条帮助记录跟随本题保留在结果和历史里，换到下一题也不会抹掉；新题的帮助状态按新题自己计算。' }));
+      if (att.outcome === 'assisted') {
+        helpSec.appendChild(h('p', { class: 'small', text: '对结论的影响：方向与理由的判定本身不因帮助而改变（仍为满足／充分），但最终归类记为「有帮助的练习结果」而非独立达到，所以下一步安排全新复核题。' }));
+      } else {
+        helpSec.appendChild(h('p', { class: 'small', text: '对结论的影响：本题已有帮助记录，即使之后方向与理由都写对，也不会把这份已交答卷改归为独立达到。' }));
+      }
+      var hintReplay = h('details', { class: 'orig-fold', style: 'margin-top:10px' },
+        h('summary', { style: 'font-size:13px', text: '查看本题当时看到的提示内容' }),
+        h('div', { class: 'orig-body' }, buildHintBox(task, false))
+      );
+      var innerTitle = hintReplay.querySelector('.hint-title');
+      if (innerTitle) innerTitle.removeAttribute('id');
+      helpSec.appendChild(hintReplay);
+    } else {
+      helpSec.appendChild(h('p', { text: '本题作答与交卷过程中没有打开「我卡住了」导师提示，作答页也没有展示预置解答。' }));
+      helpSec.appendChild(h('p', { class: 'small', text: att.outcome === 'independent'
+        ? '对结论的影响：无帮助、方向满足且理由充分，符合本原型的「独立达到」条件。'
+        : '对结论的影响：本题没有帮助减分因素，未达标来自方向或理由本身，因此下一步针对缺口安排新题复核。' }));
+    }
+    evalBody.appendChild(helpSec);
+
+    card.appendChild(h('details', { class: 'orig-fold', style: 'margin-top:12px' },
+      h('summary', { text: '查看评估详情' }),
+      evalBody
+    ));
+
+    var origBody = h('div', { class: 'orig-body' },
+      h('p', { class: 'small', text: '提交序号：本页第 ' + att.seq + ' 份记录 ｜ 方向选择：「' + DIR_TEXT[att.chosenDir] + '」（' + (att.dirMet ? '满足' : '未满足') + '） ｜ 帮助：' + (att.helpUsed ? '本题已使用帮助' : '未使用帮助') }),
+      h('div', { class: 'small', text: '理由原文（只读，不可编辑）：' }),
+      h('div', { class: 'verbatim', text: att.reason })
+    );
+    card.appendChild(h('details', { class: 'orig-fold' },
+      h('summary', { text: '查看原答' }),
+      origBody
+    ));
+
+    card.appendChild(buildBackHomeRow(!!demoParam));
+    return card;
+  }
+
+  function buildDone() {
+    var own = state.attempts.filter(function (a) { return !a.isPreset; }).length;
+    var preset = state.attempts.length - own;
+    var ind = state.attempts.filter(function (a) { return a.outcome === 'independent'; }).length;
+    var ast = state.attempts.filter(function (a) { return a.outcome === 'assisted'; }).length;
+    var par = state.attempts.filter(function (a) { return a.outcome === 'partial'; }).length;
+
+    return h('section', { class: 'card', 'aria-labelledby': 'doneTitle' },
+      h('span', { class: 'tag', text: '本次演示已结束' }),
+      h('h1', { class: 'view-title', id: 'doneTitle', tabindex: '-1', text: '这次练习演示到这里完成' }),
+      h('p', { class: 'lede', text: '你已到达本组演示的结束状态，不会回到已交过的题目循环重答。下面汇总本页内存中的记录，仍可展开「作答历史」逐份核对原答。' }),
+      h('div', { class: 'stat-grid' },
+        h('div', { class: 'stat' }, h('strong', { text: String(state.attempts.length) }), h('small', { text: '交卷记录（含预设 ' + preset + '）' })),
+        h('div', { class: 'stat' }, h('strong', { text: String(ind) }), h('small', { text: '独立达到' })),
+        h('div', { class: 'stat' }, h('strong', { text: String(ast) }), h('small', { text: '有帮助的练习结果' })),
+        h('div', { class: 'stat' }, h('strong', { text: String(par) }), h('small', { text: '部分达到' }))
+      ),
+      h('p', { class: 'small', style: 'margin-bottom:16px', text: ind > 0
+        ? '其中「独立达到」表示在首次见到的题上未使用帮助、方向与理由均满足（本页作答 ' + own + ' 份，预设 ' + preset + ' 份）。这只能说明这些具体题目的当次表现，不能据此认定已经长期掌握。'
+        : '本页暂未记录到无帮助的独立达到表现；有帮助或部分达到的记录已保留在下方历史中，可在重新开始的新演示里用新题继续验证。' }),
+      h('a', { class: 'primary big', href: '?', text: '回到主题首页' }),
+      h('p', { class: 'tiny', style: 'margin-top:10px', text: '回到首页后本页内存记录清空，地址栏不保留任何作答内容。' })
+    );
+  }
+
+  function renderFolds() {
+    renderProgressFold();
+    renderHistoryFold();
+    renderDiagFold();
+  }
+
+  function viewNameCn() {
+    if (state.view === 'home') return '首页（主题入口）';
+    if (state.view === 'lesson') return '短讲解（尚未作答）';
+    if (state.view === 'practice') return state.currentTaskId && TASK_BY_ID[state.currentTaskId].kind === 'review' ? '复核题作答中' : '主线题作答中';
+    if (state.view === 'result') return '已交卷结果页';
+    return '演示完成小结';
+  }
+
+  function renderProgressFold() {
+    var body = document.getElementById('progressBody');
+    var mainDone = MAIN_TASKS.filter(function (t) { return state.submittedIds.has(t.id); }).length;
+    var presetCount = state.attempts.filter(function (a) { return a.isPreset; }).length;
+    var ownCount = state.attempts.length - presetCount;
+    var counts = { independent: 0, assisted: 0, partial: 0 };
+    state.attempts.forEach(function (a) { counts[a.outcome] += 1; });
+
+    var posText = '尚未开始作答';
+    if (state.view === 'lesson') {
+      posText = '正在看短讲解，尚未开始作答';
+    } else if (state.view === 'practice' && state.currentTaskId) {
+      var t = TASK_BY_ID[state.currentTaskId];
+      posText = t.kind === 'review' ? '正在做一道复核题（' + t.label + '，全新情境）' : '正在作答' + t.label;
+    } else if (state.view === 'result') {
+      var att = currentAttempt();
+      posText = att ? ('已交卷：' + att.taskLabel + '，结果为「' + att.outcomeLabel + '」，待按唯一下一步继续') : '已交卷结果页';
+    } else if (state.view === 'done') {
+      posText = '本次演示已完成，处于结束小结状态';
+    }
+
+    var advice = '第一次学习建议先点「先学一下」；已有基础可点「直接练习」。';
+    if (state.view === 'lesson') {
+      advice = '先看柠檬水例子，理解「其他条件不变、沿同一条需求曲线移动」后，再点「做一道新题」。';
+    } else if (state.view === 'practice' && state.lessonCompleted) {
+      advice = '通用短讲解已完成；请在新情境里独立判断。需要本题专属提示时再点「我卡住了」，帮助记录只计入本题。';
+    } else if (state.view === 'practice') {
+      advice = '当前由「直接练习」进入；先凭自己的理解作答，卡住时再点「我卡住了」。';
+    } else if (state.view === 'done') {
+      advice = '本次演示已结束，可回到主题首页重新选择学习入口。';
+    }
+    var last = state.attempts[state.attempts.length - 1];
+    if (state.view === 'result' && last) {
+      if (last.outcome === 'independent') advice = '最近一次为无帮助且方向、理由均满足的表现，可继续下一道未做过的主线题；单次选对不等于长期掌握。';
+      else if (last.outcome === 'assisted') advice = '最近一次方向与理由达标但看过帮助，属于有帮助的练习结果。下一步用未见过的新题检验独立说明。';
+      else if (last.dirMet) advice = '最近一次方向正确但理由不充分，下一步在新题上练习把「价格变化 → 沿同一条需求曲线的需求量变化」写完整。';
+      else advice = '最近一次方向判断有误，下一步在新题上按「其他条件不变、同一条向下倾斜的需求曲线上价格与需求量反向变化」核对需求量方向。';
+    }
+
+    clearEl(body);
+    body.appendChild(h('div', { class: 'small', text: '主线进度：已交卷 ' + mainDone + ' / ' + MAIN_TASKS.length + ' 题（另可按需出现全新复核题）' }));
+    body.appendChild(makeProgressBar(mainDone, MAIN_TASKS.length, '主线练习完成进度'));
+    body.appendChild(h('ul', {},
+      h('li', { text: '当前主题：' + TOPIC + '（仅此一个题域）' }),
+      h('li', { text: '现在所在位置：' + viewNameCn() + ' — ' + posText }),
+      h('li', { text: '交卷记录：本页作答 ' + ownCount + ' 份，预设记录 ' + presetCount + ' 份' }),
+      h('li', { text: '结果分布：独立达到 ' + counts.independent + ' 份 · 有帮助的练习结果 ' + counts.assisted + ' 份 · 部分达到 ' + counts.partial + ' 份' }),
+      h('li', { text: '下一步依据（模拟导师判断）：' + advice })
+    ));
+  }
+
+  function findComparisonPair() {
+    var indList = state.attempts.filter(function (a) { return a.outcome === 'independent'; });
+    var astList = state.attempts.filter(function (a) { return a.outcome === 'assisted'; });
+    for (var i = 0; i < indList.length; i++) {
+      for (var j = 0; j < astList.length; j++) {
+        if (indList[i].chosenDir === astList[j].chosenDir && indList[i].reason.trim() === astList[j].reason.trim()) {
+          return { a: indList[i], b: astList[j], exact: true };
+        }
+      }
+    }
+    if (indList.length && astList.length) return { a: indList[0], b: astList[0], exact: false };
+    return null;
+  }
+
+  function buildCompareCard(title, att) {
+    return h('div', { class: 'compare-card' },
+      h('h4', { text: title }),
+      h('p', { text: '题面：' + att.taskLabel + '（' + att.item + '，价格 ' + att.before + ' 元→' + att.after + ' 元）' }),
+      h('p', { text: '需求量方向：' + DIR_TEXT[att.chosenDir] + '（' + (att.dirMet ? '满足' : '未满足') + '）' }),
+      h('p', { text: '理由：' + (att.reasonMet ? '充分' : '不充分') + '（命中 ' + att.metCount + '/5）' }),
+      h('p', { class: 'verbatim', style: 'font-size:12px;padding:7px 9px;margin:4px 0', text: att.reason }),
+      h('p', { text: '帮助：' + (att.helpUsed ? '本题已使用帮助（查看过提示）' : '未使用帮助') }),
+      h('p', {}, h('strong', { text: '分类：' + att.outcomeLabel })),
+      h('p', { text: '当时下一步：' + att.nextLabel })
+    );
+  }
+
+  function renderHistoryFold() {
+    var body = document.getElementById('historyBody');
+    var summary = document.getElementById('historySummary');
+    summary.textContent = '作答历史（' + state.attempts.length + '）';
+    clearEl(body);
+
+    body.appendChild(h('p', { text: '这里只展示本次页面加载内的答卷，全部保存在浏览器内存里：不使用固定演示参数时，刷新页面或点「返回主题首页」都会清空。本原型不读写浏览器本地存储，不上传或收集任何文字。' }));
+    if (demoParam) {
+      body.appendChild(h('p', { class: 'small', text: '当前地址带有固定演示参数 ?demo=' + demoParam + '：在该地址直接刷新，会从静态代码重新载入同一个预设已交卷停点（始终是 1 份预设记录，不新增记录）；你在本页后续输入或提交的答卷不会被保存或写进地址栏。' }));
+    }
+
+    if (!state.attempts.length) {
+      body.appendChild(h('p', { class: 'small', text: '本页还没有已交卷的答卷。完成一次提交后，原答方向、理由原文与帮助记录会出现在这里。' }));
+      return;
+    }
+
+    var pair = findComparisonPair();
+    if (pair) {
+      body.appendChild(h('div', { class: 'compare-wrap' },
+        h('strong', { style: 'font-size:13px;color:#1f5c46', text: '两条路径对照：' + (pair.exact ? '相同方向与逐字相同的理由' : '同为无帮助／有帮助达标答卷') }),
+        h('p', { class: 'tiny', style: 'margin-top:4px', text: pair.exact
+          ? '两份答卷方向选择与理由原文相同，理由规则判定一致；唯一差别是是否使用本题帮助，因此结论归类与下一步不同。'
+          : '两份答卷分别为无帮助达标与有帮助达标；下方逐份列出，注意帮助情况如何改变结论归类。' }),
+        h('div', { class: 'compare-grid' },
+          buildCompareCard('路径一：未求助（独立）', pair.a),
+          buildCompareCard('路径二：求助后提交', pair.b)
+        )
+      ));
+    } else {
+      body.appendChild(h('p', { class: 'tiny', style: 'margin-bottom:10px', text: '同理由路径对照：当本页同时出现「无帮助且方向理由均满足」与「查看提示后方向理由均满足」的答卷时，这里会自动生成并排对照。也可在「诊断与原型说明」里打开两个同题同理由的静态预设链接直接对照。' }));
+    }
+
+    var list = h('ol', { style: 'list-style:none;padding:0;margin:0' });
+    state.attempts.forEach(function (att) {
+      var detail = h('div', { class: 'hist-body' },
+        h('p', { class: 'small', text: att.taskLabel + ' · ' + att.item + ' · 价格 ' + att.before + ' 元 → ' + att.after + ' 元（正确需求量方向：' + DIR_TEXT[att.expectedDir] + '）' }),
+        h('p', { style: 'margin:6px 0 2px', text: '方向：选「' + DIR_TEXT[att.chosenDir] + '」（' + (att.dirMet ? '满足' : '未满足') + '） ｜ 理由：' + (att.reasonMet ? '充分' : '不充分') + '（命中 ' + att.metCount + '/5）' }),
+        h('p', { class: 'small', style: 'margin:2px 0', text: '帮助情况：' + (att.helpUsed ? '本题已使用帮助（交卷前查看过导师提示）' : '未使用帮助') }),
+        h('div', { class: 'small', style: 'margin-top:6px', text: '原答理由只读原文：' }),
+        h('div', { class: 'verbatim', text: att.reason }),
+        h('p', { class: 'small', style: 'margin-top:8px;margin-bottom:0', text: '结论：' + att.outcomeLabel + ' ｜ 当时建议下一步：' + att.nextLabel })
+      );
+      list.appendChild(h('li', {},
+        h('details', { class: 'hist-item' },
+          h('summary', {}, '#' + att.seq + ' ' + att.taskLabel + ' · ' + att.outcomeLabel + (att.isPreset ? '（预设）' : '') + (att.helpUsed ? ' · 已用帮助' : ' · 未用帮助')),
+          detail
+        )
+      ));
+    });
+    body.appendChild(list);
+  }
+
+  function renderDiagFold() {
+    var body = document.getElementById('diagBody');
+    clearEl(body);
+
+    body.appendChild(h('h3', { text: '诊断（浏览器内模拟）' }));
+    body.appendChild(h('p', { text: '本页所有教学反馈都属于「浏览器内模拟」：方向核对、理由关键词规则、帮助状态、结论归类、换题与复核安排全部在浏览器内存中完成。不连接学习后端、数据库或任何产品接口，不发起网络请求。' }));
+    body.appendChild(h('p', { text: '与真实试用的边界：真实系统由程序核对方向、模型在隔离上下文评估理由并校验原文引用；本原型只做固定字符串规则匹配，不理解语义、不验证数字引用、不模拟多轮自由对话导师。也不模拟跨会话持久化、服务端身份隔离、运行防重锁、计费账本或数据库重启续学。结果仅用于确认交互改版方向。' }));
+
+    var extResources = 0;
+    try {
+      extResources = performance.getEntriesByType('resource').filter(function (r) {
+        return ['script', 'link', 'img', 'css', 'fetch', 'xmlhttprequest', 'beacon'].indexOf(r.initiatorType) !== -1;
+      }).length;
+    } catch (err) {
+      extResources = 0;
+    }
+
+    var curTask = state.currentTaskId ? TASK_BY_ID[state.currentTaskId] : null;
+    var curHelp = curTask ? (!!state.helpByTask[curTask.id] ? '本题已使用帮助' : '本题未使用帮助') : '当前不在作答页（不适用）';
+    body.appendChild(h('dl', { class: 'kv' },
+      h('dt', { text: '当前视图' }), h('dd', { text: viewNameCn() }),
+      h('dt', { text: '短讲解状态' }), h('dd', { text: state.view === 'lesson' ? '正在查看（尚未作答）' : (state.lessonCompleted ? '已完成，本轮由短讲解进入练习' : '本轮未通过短讲解进入练习') }),
+      h('dt', { text: '当前作答题目' }), h('dd', { text: curTask ? curTask.id + '（' + curTask.label + '）' : '无（首页、短讲解或结果页不挂载作答表单）' }),
+      h('dt', { text: '当前题帮助状态' }), h('dd', { text: curHelp }),
+      h('dt', { text: '已打开过的题数' }), h('dd', { text: String(state.usedIds.size) + '（已打开题目不会再次作为新题发出）' }),
+      h('dt', { text: '内存答卷数' }), h('dd', { text: state.attempts.length + '（含预设 ' + state.attempts.filter(function (a) { return a.isPreset; }).length + '）' }),
+      h('dt', { text: '地址栏 demo 参数' }), h('dd', { text: demoParam ? ('demo=' + demoParam) : '（无）' }),
+      h('dt', { text: '外部子资源请求' }), h('dd', { text: String(extResources) + ' 个（页面无外部脚本、样式、图片或字体）' })
+    ));
+
+    body.appendChild(h('h3', { text: '原型说明与简短走查路径（供评审参考，含示例填法）' }));
+    body.appendChild(h('p', { text: '本原型只确认一套改版方向：首次学习者可以先看短讲解，已有基础者可以直接练习；单栏聚焦「现在做什么」，固定单一学习主题，交卷后表单立即换成结果与唯一下一步，原答只读可查，进度、历史和诊断收进默认收起的折叠入口。学习者正常作答无需展开本节。' }));
+
+    var ol = h('ol', {},
+      h('li', {}, h('strong', { text: '先学一下再做新题：' }), '点「先学一下」查看柠檬水短讲解，分清需求量、自身价格变化与沿同一条需求曲线移动；再点「做一道新题」进入学习 App 订阅情境。通用短讲解不计入题内帮助，第 1 题仍从「本题未使用帮助」开始；只有打开该题的「我卡住了」才会记录本题帮助。'),
+      h('li', {}, h('strong', { text: '独立路径与求助路径对照（同一理由）：' }), '点「直接练习」，第 1 题选「减少」，理由填「价格上升，需求量减少，因为其他条件不变，沿同一条需求曲线移动。」后点「提交答案」→ 结果「独立达到」，唯一主操作为「继续下一题」。进入第 2 题（另一个产品、价格同样上升）后先点「我卡住了」（显示导师提示并标注「本题已使用帮助」），同样选「减少」并填一字不差的同一理由提交 → 结果变为「有帮助的练习结果」，方向与理由判定仍为满足／充分，主操作变为「做一道复核题」。展开「作答历史」可看到自动生成两条路径对照。'),
+      h('li', {}, h('strong', { text: '部分达到与全新复核：' }), '方向选对但理由只填「因为价格变了」→ 得「部分达到」（方向满足、理由不充分），结果页没有作答框、不能重交。点「做一道复核题」进入全新虚构产品情境与全新价格变化（优先与上题相反的价格变化方向，例如第 1 题涨价后复核题优先降价），新题帮助状态从「未使用帮助」开始，旧题帮助记录保留在历史中。'),
+      h('li', {}, h('strong', { text: '固定规则不误判核对：' }), '任意非空文字（如「今天天气不错」）或方向与理由矛盾（选「增加」但理由写「价格上升，需求量减少，因为其他条件不变，沿同一条需求曲线移动。」）都不会被误判为独立达到；交卷后理由评估区会逐项列出 5 条线索的命中情况。'),
+      h('li', {}, h('strong', { text: '续学与刷新复现：' }), '首页点「续学演示」进入预设「部分达到」已交卷停点，页面注明演示停点、无作答框，打开「查看原答」可见只读原文。在该地址直接刷新浏览器，仍复现同一预设已交卷结果，不新增答卷；普通作答页刷新则回到初始首页并清空内存记录。')
+    );
+    body.appendChild(ol);
+
+    body.appendChild(h('h3', { text: '静态演示 URL 场景（固定数据，刷新可复现，不含个人输入）' }));
+    body.appendChild(h('p', { class: 'small', text: '下面是同一文件的静态查询参数链接，不用任何存储。其中「独立」与「求助」两条预设使用完全相同的题面、所选方向与逐字相同的理由，仅帮助状态不同，可各开一个标签页对照分类和反馈。' }));
+    body.appendChild(h('div', { class: 'link-list' },
+      h('a', { href: '?demo=resume', text: '续学停点：部分达到已交卷（?demo=resume）' }),
+      h('a', { href: '?demo=independent', text: '独立路径已交卷：同题同理由 · 未帮助（?demo=independent）' }),
+      h('a', { href: '?demo=assisted', text: '求助路径已交卷：同题同理由 · 已用帮助（?demo=assisted）' }),
+      h('a', { href: '?', text: '清空参数回到初始首页（刷新不保留内存记录）' })
+    ));
+  }
+
+  function renderView(focusHeading) {
+    clearEl(viewEl);
+    if (state.view === 'home') viewEl.appendChild(buildHome());
+    else if (state.view === 'lesson') viewEl.appendChild(buildLesson());
+    else if (state.view === 'practice') viewEl.appendChild(buildPractice());
+    else if (state.view === 'result') viewEl.appendChild(buildResult());
+    else viewEl.appendChild(buildDone());
+
+    renderFolds();
+
+    if (focusHeading) {
+      window.scrollTo(0, 0);
+      var heading = viewEl.querySelector('h1');
+      if (heading) heading.focus({ preventScroll: true });
+    }
+  }
+
+  if (demoParam) initPreset(demoParam);
+  renderView(false);
+})();
+</script>
+</body>
+</html>

@@ -4,6 +4,7 @@ Lock order everywhere is users -> goals -> runs -> derived fact tables.
 Transactions never span model/compute work; worker compute happens outside DB locks.
 """
 
+import os
 import secrets
 from typing import Any
 
@@ -16,6 +17,22 @@ from .schemas import DraftIn, EventIn, GoalCreateIn
 
 TERMINAL_RUN_STATUSES = ("committed", "failed", "cancelled", "superseded")
 ACTIVE_RUN_STATUSES = ("received", "running")
+LIVE_MODE = "live"
+LIVE_CLASSIFICATIONS = ("independent", "assisted", "partial", "review", "pending")
+
+
+def _startup_goal_mode() -> str:
+    raw = os.environ.get("LEARNING_MODE")
+    if raw is None:
+        return k1.REPLAY_MODE
+    mode = raw.strip()
+    if mode not in (k1.REPLAY_MODE, LIVE_MODE):
+        raise DomainError(503, "service_unavailable")
+    return mode
+
+
+def _new_logical_id(goal_id: str, step_kind: str) -> str:
+    return f"{goal_id}:{step_kind}:{secrets.token_hex(8)}"
 
 
 def create_user(conn, user_id: str | None = None) -> tuple[str, str]:
@@ -159,17 +176,39 @@ def _insert_run(
     return run_id
 
 
-def _supersede_active_runs(conn, owner_id: str, goal_id: str) -> None:
+def _close_superseded_ask_exposures(conn, run_ids: list[str]) -> None:
+    if not run_ids:
+        return
     conn.execute(
+        """
+        UPDATE learning_help_exposures AS h
+        SET delivery_status = 'failed'
+        FROM learning_runs AS r
+        WHERE r.run_id = ANY(%s)
+          AND r.kind = 'ask'
+          AND r.status = 'superseded'
+          AND h.owner_id = r.owner_id
+          AND h.goal_id = r.goal_id
+          AND h.exposure_id = r.input_snapshot->>'exposure_id'
+          AND h.delivery_status = 'requested'
+        """,
+        (run_ids,),
+    )
+
+
+def _supersede_active_runs(conn, owner_id: str, goal_id: str) -> None:
+    rows = conn.execute(
         """
         UPDATE learning_runs
         SET status = 'superseded', retryable = FALSE,
             finished_at = clock_timestamp(), updated_at = clock_timestamp(),
             lease_expires_at = NULL
         WHERE owner_id = %s AND goal_id = %s AND status IN ('received', 'running')
+        RETURNING run_id
         """,
         (owner_id, goal_id),
-    )
+    ).fetchall()
+    _close_superseded_ask_exposures(conn, [r["run_id"] for r in rows])
 
 
 def _task_rows(conn, owner_id: str, goal_id: str, task_id: str) -> list[dict]:
@@ -300,16 +339,20 @@ def _insert_checkpoint(
     return checkpoint_id
 
 
-def _create_task_from_entry(conn, owner_id: str, goal_id: str, entry: dict, purpose: str) -> tuple[str, int]:
+def _create_task_from_entry(
+    conn, owner_id: str, goal_id: str, entry: dict, purpose: str, source: str = "replay"
+) -> tuple[str, int]:
     task_id = new_id("q")
     version = 1
+    private_spec = dict(entry["private_spec"])
+    private_spec["mode"] = source
     conn.execute(
         """
         INSERT INTO learning_tasks (
             task_id, version, owner_id, goal_id, skill, kind, purpose, prompt,
             controls, condition_fingerprint, knowledge_version, rubric_version,
             private_spec, source
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'replay')
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             task_id,
@@ -324,10 +367,47 @@ def _create_task_from_entry(conn, owner_id: str, goal_id: str, entry: dict, purp
             entry["condition_fingerprint"],
             entry["knowledge_version"],
             entry["rubric_version"],
-            Jsonb(entry["private_spec"]),
+            Jsonb(private_spec),
+            source,
         ),
     )
     return task_id, version
+
+
+def pick_unseen_catalog_entry(
+    conn,
+    owner_id: str,
+    *,
+    reference_direction: str | None = None,
+    exclude_fingerprints: set[str] | None = None,
+    prefer_direction_change: bool = True,
+) -> dict | None:
+    seen = {
+        r["condition_fingerprint"]
+        for r in conn.execute(
+            "SELECT DISTINCT condition_fingerprint FROM learning_tasks WHERE owner_id = %s",
+            (owner_id,),
+        ).fetchall()
+    }
+    seen.update(
+        r["condition_fingerprint"]
+        for r in conn.execute(
+            "SELECT DISTINCT condition_fingerprint FROM learning_attempts WHERE owner_id = %s",
+            (owner_id,),
+        ).fetchall()
+    )
+    if exclude_fingerprints:
+        seen.update(exclude_fingerprints)
+    candidates = [e for e in k1.CATALOG if e["condition_fingerprint"] not in seen]
+    if prefer_direction_change and reference_direction in ("up", "down"):
+        diff = [
+            e
+            for e in candidates
+            if (e["private_spec"] or {}).get("expected_direction") != reference_direction
+        ]
+        if diff:
+            candidates = diff
+    return dict(candidates[0]) if candidates else None
 
 
 def _pick_next_entry(conn, owner_id: str, goal_id: str, avoid_fingerprint: str | None = None) -> dict:
@@ -362,22 +442,62 @@ def create_goal(conn, owner_id: str, body: GoalCreateIn) -> dict:
         if existing is not None:
             return existing
         goal_id = new_id("g")
+        goal_mode = _startup_goal_mode()
+        is_live = goal_mode == LIVE_MODE
+        message = "已接收目标，正在准备学习活动。" if is_live else "已接收目标，正在准备首题（P1 固定回放）。"
         conn.execute(
             """
             INSERT INTO learning_goals (
                 goal_id, owner_id, original_text, text, locale, status, revision, message, mode
             ) VALUES (%s, %s, %s, %s, %s, 'active', 1, %s, %s)
             """,
-            (
-                goal_id,
-                owner_id,
-                body.text,
-                body.text,
-                locale,
-                "已接收目标，正在准备首题（P1 固定回放）。",
-                k1.REPLAY_MODE,
-            ),
+            (goal_id, owner_id, body.text, body.text, locale, message, goal_mode),
         )
+        if is_live:
+            from . import live_runtime
+
+            cfg = live_runtime.startup_config()
+            provider = cfg["provider"]
+            deepseek_tier = cfg["deepseek_tier"]
+            kimi_cache_ttl = cfg["kimi_cache_ttl"] or "5m"
+            if (
+                provider not in ("deepseek", "kimi")
+                or kimi_cache_ttl not in ("5m", "1h")
+                or (provider == "deepseek" and deepseek_tier not in ("peak", "offpeak"))
+            ):
+                raise DomainError(503, "service_unavailable")
+            if provider == "kimi":
+                from llm_gateway.model_policy import (
+                    KIMI_FLASH_UNAVAILABLE_CODE,
+                    kimi_flash_unavailable_reason,
+                )
+
+                if kimi_flash_unavailable_reason(os.environ, require_api_key=False) is not None:
+                    raise DomainError(503, KIMI_FLASH_UNAVAILABLE_CODE)
+            conn.execute(
+                """
+                INSERT INTO learning_live_configs (
+                    goal_id, owner_id, provider, deepseek_tier, kimi_cache_ttl
+                ) VALUES (%s, %s, %s, %s, %s)
+                """,
+                (
+                    goal_id,
+                    owner_id,
+                    provider,
+                    deepseek_tier,
+                    kimi_cache_ttl,
+                ),
+            )
+            steps = [
+                {
+                    "name": "tutor",
+                    "status": "pending",
+                    "logical_id": _new_logical_id(goal_id, "tutor"),
+                    "attempt_ids": [],
+                }
+            ]
+        else:
+            steps = [{"name": "prepare", "status": "pending"}]
         run_id = _insert_run(
             conn,
             owner_id,
@@ -386,7 +506,7 @@ def create_goal(conn, owner_id: str, body: GoalCreateIn) -> dict:
             "goal_create",
             base_revision=1,
             input_snapshot={"locale": locale},
-            steps=[{"name": "prepare", "status": "pending"}],
+            steps=steps,
         )
         response = {"goal_id": goal_id, "run_id": run_id, "revision": 1}
         _insert_event(
@@ -431,6 +551,8 @@ def accept_event(conn, owner_id: str, goal_id: str, body: EventIn) -> dict:
         if body.expected_learning_revision != rev:
             raise DomainError(409, "revision_conflict", {"revision": rev, "current_revision": rev})
 
+        is_live = goal["mode"] == LIVE_MODE
+        hold_reason = None
         event_type = body.type
         run_kind = event_type
         run_kwargs: dict[str, Any] = {}
@@ -445,6 +567,9 @@ def accept_event(conn, owner_id: str, goal_id: str, body: EventIn) -> dict:
 
         if event_type == "submit":
             task = _check_activity_task(conn, owner_id, goal, body.task_id, body.task_version)
+            if is_live and task["kind"] != "assessment":
+                raise DomainError(409, "task_not_assessable", {"revision": rev})
+            _supersede_active_runs(conn, owner_id, goal_id)
             exposures = list(
                 conn.execute(
                     """
@@ -514,10 +639,27 @@ def accept_event(conn, owner_id: str, goal_id: str, body: EventIn) -> dict:
                     "condition_fingerprint": task["condition_fingerprint"],
                     "knowledge_version": task["knowledge_version"],
                 },
-                steps=[
-                    {"name": "assess", "status": "pending"},
-                    {"name": "teach", "status": "pending"},
-                ],
+                steps=(
+                    [
+                        {
+                            "name": "assess",
+                            "status": "pending",
+                            "logical_id": f"{goal_id}:assess:{attempt_id}",
+                            "attempt_ids": [],
+                        },
+                        {
+                            "name": "teach",
+                            "status": "pending",
+                            "logical_id": f"{goal_id}:teach:{attempt_id}",
+                            "attempt_ids": [],
+                        },
+                    ]
+                    if is_live
+                    else [
+                        {"name": "assess", "status": "pending"},
+                        {"name": "teach", "status": "pending"},
+                    ]
+                ),
             )
 
         elif event_type == "help":
@@ -608,7 +750,63 @@ def accept_event(conn, owner_id: str, goal_id: str, body: EventIn) -> dict:
                 {"reason": "correct", "corrected_attempt_id": attempt_ref, "tool_refs": []},
             )
             purpose = _current_task_purpose(conn, owner_id, goal)
-            if goal["current_task_id"] is None or purpose != "recheck":
+            if is_live:
+                if goal["current_task_id"] is not None:
+                    if not return_stack or return_stack[-1].get("task_id") != goal["current_task_id"]:
+                        return_stack.append(
+                            {
+                                "task_id": goal["current_task_id"],
+                                "task_version": goal["current_task_version"],
+                                "checkpoint_id": last_checkpoint_id,
+                            }
+                        )
+                    if return_stack:
+                        resume_task_id = return_stack[0]["task_id"]
+                ref_task = conn.execute(
+                    "SELECT private_spec FROM learning_tasks WHERE owner_id = %s AND goal_id = %s AND task_id = %s AND version = %s",
+                    (owner_id, goal_id, attempt["task_id"], attempt["task_version"]),
+                ).fetchone()
+                ref_dir = ((ref_task["private_spec"] or {}).get("expected_direction")) if ref_task else None
+                entry = pick_unseen_catalog_entry(
+                    conn,
+                    owner_id,
+                    reference_direction=ref_dir,
+                    exclude_fingerprints={attempt["condition_fingerprint"]},
+                )
+                if entry is not None:
+                    new_tid, new_ver = _create_task_from_entry(
+                        conn, owner_id, goal_id, entry, "recheck", source="live"
+                    )
+                    current_task_id = new_tid
+                    current_task_version = new_ver
+                    touch_task_fields = True
+                else:
+                    cur_open = None
+                    if goal["current_task_id"] is not None and goal["current_task_version"] is not None:
+                        row = conn.execute(
+                            """
+                            SELECT t.* FROM learning_tasks t
+                            WHERE t.owner_id = %s AND t.goal_id = %s AND t.task_id = %s AND t.version = %s
+                              AND t.kind = 'assessment'
+                              AND NOT EXISTS (
+                                  SELECT 1 FROM learning_attempts a
+                                  WHERE a.owner_id = t.owner_id AND a.task_id = t.task_id
+                              )
+                            """,
+                            (owner_id, goal_id, goal["current_task_id"], goal["current_task_version"]),
+                        ).fetchone()
+                        cur_open = dict(row) if row is not None else None
+                    if cur_open is not None and cur_open["condition_fingerprint"] != attempt["condition_fingerprint"]:
+                        current_task_id = cur_open["task_id"]
+                        current_task_version = cur_open["version"]
+                        touch_task_fields = True
+                        hold_reason = None
+                    else:
+                        current_task_id = None
+                        current_task_version = None
+                        touch_task_fields = True
+                        hold_reason = "no_unseen_variant"
+            elif goal["current_task_id"] is None or purpose != "recheck":
                 if goal["current_task_id"] is not None:
                     if not return_stack or return_stack[-1].get("task_id") != goal["current_task_id"]:
                         return_stack.append(
@@ -696,7 +894,7 @@ def accept_event(conn, owner_id: str, goal_id: str, body: EventIn) -> dict:
                         return_stack.pop(0)
                     resume_task_id = return_stack[0]["task_id"] if return_stack else None
             status = "active"
-            message = "已恢复学习，正在重新确认依赖（回放）。"
+            message = "已恢复学习，正在确认当前进度。" if is_live else "已恢复学习，正在重新确认依赖（回放）。"
             run_kwargs = dict(
                 task_id=current_task_id,
                 task_version=current_task_version,
@@ -710,38 +908,104 @@ def accept_event(conn, owner_id: str, goal_id: str, body: EventIn) -> dict:
             task = None
             if body.task_id is not None:
                 task = _check_context_task(conn, owner_id, goal, body.task_id, body.task_version)
+                if is_live:
+                    rev = int(goal["revision"])
+                    current_id = goal["current_task_id"]
+                    current_ver = int(goal["current_task_version"]) if goal["current_task_version"] is not None else None
+                    if task["task_id"] != current_id:
+                        raise DomainError(
+                            409,
+                            "task_not_current",
+                            {
+                                "task_id": current_id,
+                                "task_version": current_ver,
+                                "current_task_id": current_id,
+                                "current_task_version": current_ver,
+                                "revision": rev,
+                            },
+                        )
+                    if current_ver is None or int(task["version"]) != current_ver or (
+                        body.task_version is not None and int(body.task_version) != current_ver
+                    ):
+                        raise DomainError(
+                            409,
+                            "task_version_conflict",
+                            {
+                                "task_id": current_id,
+                                "task_version": current_ver,
+                                "current_task_id": current_id,
+                                "current_task_version": current_ver,
+                                "revision": rev,
+                            },
+                        )
                 ask_task_id = task["task_id"]
                 ask_task_ver = task["version"]
             if ask_task_id is not None and ask_task_ver is not None and task is None:
                 trows = _task_rows(conn, owner_id, goal_id, ask_task_id)
                 task = next((r for r in trows if int(r["version"]) == int(ask_task_ver)), trows[0] if trows else None)
-            if task is not None:
-                conn.execute(
-                    """
-                    INSERT INTO learning_help_exposures (
-                        exposure_id, owner_id, goal_id, task_id, task_version,
-                        condition_fingerprint, event_id, kind, origin, delivery_status,
-                        content_text, delivered_at
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'ask', 'ask', 'delivered', %s, clock_timestamp())
-                    """,
-                    (
-                        new_id("h"),
-                        owner_id,
-                        goal_id,
-                        task["task_id"],
-                        task["version"],
-                        task["condition_fingerprint"],
-                        body.event_id,
-                        k1.ASK_REPLAY_MESSAGE,
-                    ),
+            if is_live:
+                exposure_id = None
+                if task is not None:
+                    exposure_id = new_id("h")
+                    conn.execute(
+                        """
+                        INSERT INTO learning_help_exposures (
+                            exposure_id, owner_id, goal_id, task_id, task_version,
+                            condition_fingerprint, event_id, kind, origin, delivery_status
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'ask', 'ask', 'requested')
+                        """,
+                        (
+                            exposure_id,
+                            owner_id,
+                            goal_id,
+                            task["task_id"],
+                            task["version"],
+                            task["condition_fingerprint"],
+                            body.event_id,
+                        ),
+                    )
+                message = "问题已记录，正在处理。"
+                run_kwargs = dict(
+                    task_id=ask_task_id,
+                    task_version=ask_task_ver,
+                    input_snapshot={"text": normalized["text"], "exposure_id": exposure_id},
+                    steps=[
+                        {
+                            "name": "tutor",
+                            "status": "pending",
+                            "logical_id": _new_logical_id(goal_id, "tutor"),
+                            "attempt_ids": [],
+                        }
+                    ],
                 )
-            message = k1.ASK_REPLAY_MESSAGE
-            run_kwargs = dict(
-                task_id=ask_task_id,
-                task_version=ask_task_ver,
-                input_snapshot={"text": normalized["text"]},
-                steps=[{"name": "reply", "status": "pending"}],
-            )
+            else:
+                if task is not None:
+                    conn.execute(
+                        """
+                        INSERT INTO learning_help_exposures (
+                            exposure_id, owner_id, goal_id, task_id, task_version,
+                            condition_fingerprint, event_id, kind, origin, delivery_status,
+                            content_text, delivered_at
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'ask', 'ask', 'delivered', %s, clock_timestamp())
+                        """,
+                        (
+                            new_id("h"),
+                            owner_id,
+                            goal_id,
+                            task["task_id"],
+                            task["version"],
+                            task["condition_fingerprint"],
+                            body.event_id,
+                            k1.ASK_REPLAY_MESSAGE,
+                        ),
+                    )
+                message = k1.ASK_REPLAY_MESSAGE
+                run_kwargs = dict(
+                    task_id=ask_task_id,
+                    task_version=ask_task_ver,
+                    input_snapshot={"text": normalized["text"]},
+                    steps=[{"name": "reply", "status": "pending"}],
+                )
 
         elif event_type == "change_goal":
             if body.task_id is not None:
@@ -773,12 +1037,23 @@ def accept_event(conn, owner_id: str, goal_id: str, body: EventIn) -> dict:
                     )
                 resume_task_id = return_stack[0]["task_id"] if return_stack else resume_task_id
             status = "active"
-            message = "已更新目标，正在按最新目标安排（回放）。"
+            message = "已更新目标，正在按最新目标安排。" if is_live else "已更新目标，正在按最新目标安排（回放）。"
             run_kwargs = dict(
                 task_id=goal["current_task_id"],
                 task_version=goal["current_task_version"],
                 input_snapshot={"text": normalized["text"]},
-                steps=[{"name": "replan", "status": "pending"}],
+                steps=(
+                    [
+                        {
+                            "name": "tutor",
+                            "status": "pending",
+                            "logical_id": _new_logical_id(goal_id, "tutor"),
+                            "attempt_ids": [],
+                        }
+                    ]
+                    if is_live
+                    else [{"name": "replan", "status": "pending"}]
+                ),
             )
 
         elif event_type == "retry":
@@ -809,7 +1084,7 @@ def accept_event(conn, owner_id: str, goal_id: str, body: EventIn) -> dict:
             ).fetchone()
             if existing_retry is not None:
                 raise DomainError(409, "retry_already_scheduled", {"revision": rev})
-            message = "已受理重试，沿用已保存的事实继续（回放）。"
+            message = "已受理重试，沿用已保存的事实继续。" if is_live else "已受理重试，沿用已保存的事实继续（回放）。"
             status = goal["status"]
             run_kwargs = dict(
                 task_id=failed_run["task_id"],
@@ -817,7 +1092,7 @@ def accept_event(conn, owner_id: str, goal_id: str, body: EventIn) -> dict:
                 attempt_id=failed_run["attempt_id"],
                 retry_of_run_id=failed_id,
                 input_snapshot=dict(failed_run["input_snapshot"] or {}),
-                steps=list(failed_run["steps"] or []),
+                steps=[dict(s) if isinstance(s, dict) else s for s in (failed_run["steps"] or [])],
             )
             run_kind = failed_run["kind"]
         else:
@@ -868,6 +1143,15 @@ def accept_event(conn, owner_id: str, goal_id: str, body: EventIn) -> dict:
                     owner_id,
                     rev,
                 ),
+            )
+        if is_live:
+            conn.execute(
+                """
+                UPDATE learning_live_configs
+                SET hold_reason = %s, updated_at = clock_timestamp()
+                WHERE goal_id = %s AND owner_id = %s
+                """,
+                (hold_reason, goal_id, owner_id),
             )
         run_id = _insert_run(
             conn,
@@ -1054,7 +1338,7 @@ def get_run_status(conn, owner_id: str, goal_id: str, run_id: str) -> dict:
         "retryable": _run_retryable_now(conn, goal, row),
         "committed_revision": committed_rev,
         "committed_version": committed_rev,
-        "mode": k1.REPLAY_MODE,
+        "mode": goal["mode"],
     }
 
 
@@ -1067,6 +1351,65 @@ def get_snapshot(conn, owner_id: str, goal_id: str) -> dict:
         if goal is None:
             raise DomainError(404, "not_found")
         return _snapshot_payload(conn, owner_id, goal_id, goal)
+
+
+def _live_progress(conn, owner_id: str, goal_id: str) -> list[dict]:
+    cfg = conn.execute(
+        "SELECT hold_reason FROM learning_live_configs WHERE owner_id = %s AND goal_id = %s",
+        (owner_id, goal_id),
+    ).fetchone()
+    hold_reason = cfg["hold_reason"] if cfg is not None else None
+    valid_rows = list(
+        conn.execute(
+            """
+            SELECT a.attempt_id, a.state, s.items, at.text AS answer_text
+            FROM learning_assertions a
+            JOIN learning_attempts at ON at.owner_id = a.owner_id AND at.attempt_id = a.attempt_id
+            JOIN learning_events e
+              ON e.owner_id = a.owner_id AND e.goal_id = a.goal_id AND e.event_id = at.event_id
+            LEFT JOIN learning_assessments s
+              ON s.owner_id = a.owner_id AND s.attempt_id = a.attempt_id
+             AND s.mode = 'live' AND s.valid = TRUE
+            WHERE a.owner_id = %s AND a.goal_id = %s AND a.skill = 'K1' AND a.valid = TRUE
+              AND NOT EXISTS (
+                  SELECT 1 FROM learning_corrections c
+                  WHERE c.owner_id = a.owner_id AND c.attempt_id = a.attempt_id
+              )
+            ORDER BY e.accepted_revision ASC NULLS LAST, a.created_at ASC, a.assertion_id ASC
+            """,
+            (owner_id, goal_id),
+        ).fetchall()
+    )
+    if valid_rows:
+        basis: list[str] = []
+        for r in valid_rows:
+            if r["attempt_id"] not in basis:
+                basis.append(r["attempt_id"])
+        last = valid_rows[-1]
+        state = last["state"] if last["state"] in LIVE_CLASSIFICATIONS else "pending"
+        quote = None
+        if isinstance(last["items"], list):
+            for item in last["items"]:
+                if isinstance(item, dict) and item.get("id") == "reason":
+                    q = item.get("quote")
+                    if isinstance(q, str) and q.strip() and q in (last["answer_text"] or ""):
+                        quote = q
+                    break
+        if hold_reason == "no_unseen_variant" and state != "independent":
+            state = "review"
+        return [{"skill": "K1", "state": state, "basis": basis, "quote": quote}]
+    any_row = conn.execute(
+        """
+        SELECT (
+            EXISTS(SELECT 1 FROM learning_assertions WHERE owner_id = %s AND goal_id = %s)
+            OR EXISTS(SELECT 1 FROM learning_corrections WHERE owner_id = %s AND goal_id = %s)
+        ) AS present
+        """,
+        (owner_id, goal_id, owner_id, goal_id),
+    ).fetchone()
+    if (any_row and any_row["present"]) or hold_reason == "no_unseen_variant":
+        return [{"skill": "K1", "state": "review", "basis": [], "quote": None}]
+    return []
 
 
 def _snapshot_payload(conn, owner_id: str, goal_id: str, goal: dict) -> dict:
@@ -1111,43 +1454,46 @@ def _snapshot_payload(conn, owner_id: str, goal_id: str, goal: dict) -> dict:
                 "task_id": task["task_id"],
                 "task_version": int(task["version"]),
                 "purpose": task["purpose"],
-                "mode": k1.REPLAY_MODE,
+                "mode": goal["mode"],
                 "help_state": help_state,
                 "helps": helps,
                 "draft_revision": draft_rev,
                 "draft": draft_text,
             }
 
-    valid_rows = list(
-        conn.execute(
-            """
-            SELECT a.skill, a.state, a.attempt_id
-            FROM learning_assertions a
-            WHERE a.owner_id = %s AND a.goal_id = %s AND a.valid = TRUE
-              AND NOT EXISTS (
-                  SELECT 1 FROM learning_corrections c
-                  WHERE c.owner_id = a.owner_id AND c.attempt_id = a.attempt_id
-              )
-            ORDER BY a.created_at, a.assertion_id
-            """,
-            (owner_id, goal_id),
-        ).fetchall()
-    )
-    if valid_rows:
-        basis: list[str] = []
-        for r in valid_rows:
-            if r["attempt_id"] not in basis:
-                basis.append(r["attempt_id"])
-        progress = [{"skill": "K1", "state": valid_rows[-1]["state"], "basis": basis}]
+    if goal["mode"] == LIVE_MODE:
+        progress = _live_progress(conn, owner_id, goal_id)
     else:
-        any_assertion = conn.execute(
-            "SELECT 1 AS x FROM learning_assertions WHERE owner_id = %s AND goal_id = %s LIMIT 1",
-            (owner_id, goal_id),
-        ).fetchone()
-        if any_assertion is not None:
-            progress = [{"skill": "K1", "state": "review", "basis": []}]
+        valid_rows = list(
+            conn.execute(
+                """
+                SELECT a.skill, a.state, a.attempt_id
+                FROM learning_assertions a
+                WHERE a.owner_id = %s AND a.goal_id = %s AND a.valid = TRUE
+                  AND NOT EXISTS (
+                      SELECT 1 FROM learning_corrections c
+                      WHERE c.owner_id = a.owner_id AND c.attempt_id = a.attempt_id
+                  )
+                ORDER BY a.created_at, a.assertion_id
+                """,
+                (owner_id, goal_id),
+            ).fetchall()
+        )
+        if valid_rows:
+            basis: list[str] = []
+            for r in valid_rows:
+                if r["attempt_id"] not in basis:
+                    basis.append(r["attempt_id"])
+            progress = [{"skill": "K1", "state": valid_rows[-1]["state"], "basis": basis}]
         else:
-            progress = []
+            any_assertion = conn.execute(
+                "SELECT 1 AS x FROM learning_assertions WHERE owner_id = %s AND goal_id = %s LIMIT 1",
+                (owner_id, goal_id),
+            ).fetchone()
+            if any_assertion is not None:
+                progress = [{"skill": "K1", "state": "review", "basis": []}]
+            else:
+                progress = []
 
     pending_runs = [
         {"run_id": r["run_id"], "status": r["status"], "kind": r["kind"]}
@@ -1276,7 +1622,7 @@ def load_compute_context(conn, run_id: str) -> dict | None:
     if run is None:
         return None
     goal = conn.execute(
-        "SELECT goal_id, owner_id, status, revision, current_task_id, current_task_version FROM learning_goals WHERE goal_id = %s AND owner_id = %s",
+        "SELECT goal_id, owner_id, status, revision, current_task_id, current_task_version, mode FROM learning_goals WHERE goal_id = %s AND owner_id = %s",
         (run["goal_id"], run["owner_id"]),
     ).fetchone()
     return {"run": dict(run), "goal": dict(goal) if goal else None}
@@ -1317,6 +1663,8 @@ def _save_assessment_rows(
     task: dict,
     run_id: str | None,
 ) -> bool:
+    if (task.get("private_spec") or {}).get("mode", "replay") != k1.REPLAY_MODE:
+        return False
     attempt_with_flag = dict(attempt)
     attempt_with_flag["withdrawn"] = _is_withdrawn(conn, owner_id, attempt["attempt_id"])
     result = k1.compute_replay_assessment(attempt_with_flag, task["private_spec"])
@@ -1380,6 +1728,12 @@ def _save_assessment_rows(
 
 
 def _backfill_goal_attempts(conn, owner_id: str, goal_id: str, run_id: str | None) -> int:
+    g = conn.execute(
+        "SELECT mode FROM learning_goals WHERE owner_id = %s AND goal_id = %s",
+        (owner_id, goal_id),
+    ).fetchone()
+    if g is not None and g["mode"] != k1.REPLAY_MODE:
+        return 0
     rows = list(
         conn.execute(
             """
@@ -1441,7 +1795,7 @@ def save_assessment_step(conn, run_id: str, claim_token: str, worker_id: str) ->
         if info is None:
             return False
         goal = conn.execute(
-            "SELECT goal_id FROM learning_goals WHERE owner_id = %s AND goal_id = %s FOR UPDATE",
+            "SELECT goal_id, mode FROM learning_goals WHERE owner_id = %s AND goal_id = %s FOR UPDATE",
             (info["owner_id"], info["goal_id"]),
         ).fetchone()
         if goal is None:
@@ -1453,6 +1807,8 @@ def save_assessment_step(conn, run_id: str, claim_token: str, worker_id: str) ->
         if run is None or run["status"] != "running" or run["lease_token"] != claim_token or run["lease_owner"] != worker_id:
             return False
         if not _lease_still_valid(conn, run_id, claim_token, worker_id):
+            return False
+        if goal is None or goal.get("mode", k1.REPLAY_MODE) != k1.REPLAY_MODE:
             return False
         if run["kind"] == "submit" and run["attempt_id"]:
             attempt, task = _load_attempt_and_task(conn, run["owner_id"], run["attempt_id"])
@@ -1512,6 +1868,13 @@ def commit_run_step(conn, run_id: str, claim_token: str, worker_id: str) -> dict
         if run is None:
             raise DomainError(404, "not_found")
         goal_rev = int(goal["revision"])
+        if goal["mode"] != k1.REPLAY_MODE:
+            return {
+                "outcome": "wrong_mode",
+                "committed": False,
+                "status": run["status"],
+                "goal_revision": goal_rev,
+            }
 
         if run["status"] != "running" or run["lease_token"] != claim_token or run["lease_owner"] != worker_id:
             return {

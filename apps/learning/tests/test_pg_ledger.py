@@ -36,17 +36,24 @@ APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
 from llm_gateway import (  # noqa: E402
+    KIMI_FLASH_PRICE_VERSION,
     PRICE_VERSION,
     AttemptAlreadyFinalizedError,
     DuplicateAttemptError,
     Gateway,
     HttpResponse,
     InvalidUsageError,
+    MissingAPIKeyError,
     MissingUsageError,
     ProviderHTTPError,
     ProviderTimeoutError,
 )
-from llm_gateway.pricing import CostBreakdown, UsageBreakdown  # noqa: E402
+from llm_gateway.ledger import to_utc_iso  # noqa: E402
+from llm_gateway.pricing import (  # noqa: E402
+    CostBreakdown,
+    UsageBreakdown,
+    parse_kimi_usage,
+)  # noqa: E402
 
 if psycopg is not None:
     from llm_gateway.pg_ledger import PostgresLedger  # noqa: E402
@@ -60,7 +67,13 @@ SCHEMA_PREFIX = "pgl_test_"
 
 FAKE_DS_KEY = "sk-test-PG-FAKE-DS-KEY-9999"
 FAKE_KIMI_KEY = "sk-test-PG-FAKE-KIMI-KEY-8888"
-TEST_ENV = {"DEEPSEEK_API_KEY": FAKE_DS_KEY, "MOONSHOT_API_KEY": FAKE_KIMI_KEY}
+FAKE_KIMI_PRODUCT_KEY = "sk-test-PG-FAKE-KIMI-PRODUCT-KEY-7777"
+TEST_ENV = {
+    "DEEPSEEK_API_KEY": FAKE_DS_KEY,
+    "MOONSHOT_PRODUCT_API_KEY": FAKE_KIMI_PRODUCT_KEY,
+    "KIMI_FLASH_API_ENABLED": "1",
+    "MOONSHOT_API_KEY": FAKE_KIMI_KEY,
+}
 MSGS = [{"role": "user", "content": "CANARY_PROMPT_内容_不得入库_7f31"}]
 
 
@@ -437,12 +450,26 @@ class PostgresLedgerRealDBTests(unittest.TestCase):
         self.assertTrue(seen["created_at"].endswith("Z"))
         self.assertEqual(l_uri.get_attempt("fmt-1"), l_kw.get_attempt("fmt-1"))
 
+    def _seed_historical_kimi_row(self, ledger, *, attempt_id, logical_id, user_id, usage, tier,
+                                  created_at, finished_at=None, price_tier=None):
+        u_b, u_c = parse_kimi_usage(usage, tier)
+        ledger.reserve(
+            attempt_id=attempt_id, logical_id=logical_id, user_id=user_id, provider="kimi",
+            purpose="tutor", request_model="kimi-k3.1-pro", price_version=PRICE_VERSION,
+            price_tier=price_tier or tier, created_at=to_utc_iso(created_at),
+        )
+        ledger.finalize(
+            attempt_id, status="succeeded", error_code=None, http_status=200,
+            response_model="kimi-k3.1-pro", response_id=f"resp-{attempt_id}", latency_ms=10,
+            finished_at=to_utc_iso(finished_at or created_at), usage=u_b, costs=u_c,
+        )
+        return ledger.get_attempt(attempt_id)
+
     def test_doc_section4_reconciliation_restart_and_half_open_ranges(self):
+        # Historical Pro row written directly as an offline historical ledger record.
         t = FakeTransport()
         t.push(200, ok_body(ds_usage(p=10_000, c=1_000, hit=4_000, miss=6_000, cached=4_000),
                             model="deepseek-flash", resp_id="ds-a"))
-        t.push(200, ok_body(kimi_usage(p=1_000, c=100, cached=400, write=200, reasoning=60),
-                            model="kimi-k3.1-pro", resp_id="km-a"))
         t.push(200, ok_body(ds_usage(p=2_000, c=500, hit=0, miss=2_000, cached=0),
                             model="deepseek-flash", resp_id="ds-b"))
         t.queue.append(TimeoutError("simulated timeout without usage"))
@@ -456,19 +483,20 @@ class PostgresLedgerRealDBTests(unittest.TestCase):
         current = [times[0]]
         gw = self.make_gw(t, clock=lambda: current[0])
 
-        for ts, args, kw in (
-            (times[0], ("A", "deepseek", "tutor", "log-a-ds", "att-a-ds"), {"tier": "peak"}),
-            (times[1], ("A", "kimi", "tutor", "log-a-km", "att-a-km"), {"cache_ttl": "1h"}),
-            (times[2], ("B", "deepseek", "tutor", "log-b-ds", "att-b-ds"), {"tier": "offpeak"}),
-            (times[3], ("B", "kimi", "tutor", "log-b-km", "att-b-km"), {"cache_ttl": "5m"}),
-        ):
-            current[0] = ts
-            if args[4] == "att-b-km":
-                with self.assertRaises(ProviderTimeoutError):
-                    gw.chat(*args, MSGS, **kw)
-            else:
-                gw.chat(*args, MSGS, **kw)
-        self.assertEqual(len(t.calls), 4)
+        current[0] = times[0]
+        gw.chat("A", "deepseek", "tutor", "log-a-ds", "att-a-ds", MSGS, tier="peak")
+        self._seed_historical_kimi_row(
+            gw.ledger, attempt_id="att-a-km", logical_id="log-a-km", user_id="A",
+            usage=kimi_usage(p=1_000, c=100, cached=400, write=200, reasoning=60),
+            tier="1h", created_at=times[1], finished_at=times[1] + timedelta(milliseconds=20),
+        )
+        current[0] = times[2]
+        gw.chat("B", "deepseek", "tutor", "log-b-ds", "att-b-ds", MSGS, tier="offpeak")
+        current[0] = times[3]
+        with self.assertRaises(ProviderTimeoutError):
+            gw.chat("B", "kimi", "tutor", "log-b-km", "att-b-km", MSGS, cache_ttl="5m")
+        self.assertEqual(len(t.calls), 3)
+        self.assertEqual(t.calls[2].payload["model"], "kimi-k3.2-flash")
 
         row_a = gw.ledger.get_attempt("att-a-ds")
         self.assertIsNotNone(row_a)
@@ -575,12 +603,39 @@ class PostgresLedgerRealDBTests(unittest.TestCase):
         )
         for kw in (
             {"status": "in_flight"},
-            {"status": "succeeded", "usage": u},
             {"status": "succeeded", "costs": c},
+            {"status": "failed", "costs": c},
         ):
             with self.assertRaises(ValueError):
                 ledger.finalize("fa-1", **kw)  # type: ignore[arg-type]
         self.assertEqual(ledger.get_attempt("fa-1")["status"], "in_flight")
+
+        # usage-without-costs is allowed for unpriced models: tokens settle, costs stay NULL/unknown.
+        ledger.reserve(
+            attempt_id="fa-unpriced", logical_id="l-unp", user_id="u-unpriced", provider="kimi",
+            purpose="p", request_model="kimi-k3.2-flash", price_version=KIMI_FLASH_PRICE_VERSION,
+            price_tier="5m",
+        )
+        ledger.finalize("fa-unpriced", status="succeeded", usage=u)
+        unpriced_row = ledger.get_attempt("fa-unpriced")
+        assert unpriced_row is not None
+        self.assertEqual(unpriced_row["status"], "succeeded")
+        self.assertIsNone(unpriced_row["total_cost_nano"])
+        for col in ("cost_uncached_nano", "cost_cache_read_nano", "cost_cache_write_nano", "cost_output_nano"):
+            self.assertIsNone(unpriced_row[col])
+        self.assertEqual(
+            (unpriced_row["prompt_tokens"], unpriced_row["completion_tokens"], unpriced_row["total_tokens"]),
+            (10, 2, 12),
+        )
+        us = ledger.get_user_summary("u-unpriced")
+        self.assertEqual(
+            (us["calls"], us["unknown_count"], us["in_flight_count"], us["total_cost_nano"],
+             us["prompt_tokens"], us["total_tokens"]),
+            (1, 1, 0, 0, 10, 12),
+        )
+        with self.assertRaises(AttemptAlreadyFinalizedError):
+            ledger.finalize("fa-unpriced", status="succeeded", usage=u, costs=c)
+        self.assertEqual(ledger.get_attempt("fa-unpriced"), unpriced_row)
 
         ledger.finalize("fa-1", status="succeeded", usage=u, costs=c, finished_at="2026-12-23T02:00:00Z")
         done = ledger.get_attempt("fa-1")
@@ -836,20 +891,21 @@ class PostgresLedgerRealDBTests(unittest.TestCase):
         self.assertEqual((s["reasoning_tokens"], s["reasoning_unknown_count"]), (0, 5))
         self.assertEqual((s["safety_tokens"], s["safety_unknown_count"]), (0, 5))
 
-        # Missing API key path: fails before transport, still reserves and finalizes once.
+        # Missing API key path on DeepSeek: fails before transport, still reserves and finalizes once.
         gw_nokey = self.make_gw(FakeTransport(), env={})
-        with self.assertRaises(Exception) as ctx:
-            gw_nokey.chat("u2", "kimi", "p", "lk", "k-nokey", MSGS, cache_ttl="5m")
+        with self.assertRaises(MissingAPIKeyError) as ctx:
+            gw_nokey.chat("u2", "deepseek", "p", "lk", "k-nokey", MSGS, tier="peak")
         self.assertNotIn(FAKE_KIMI_KEY, str(ctx.exception))
         self.assertEqual(len(gw_nokey._transport.calls), 0)  # type: ignore[attr-defined]
         self.assertEqual(gw_nokey.get_user_summary("u2")["calls"], 1)
         self.assertEqual(gw_nokey.get_user_summary("u2")["unknown_count"], 1)
+        self.assertEqual(gw_nokey.ledger.get_attempt("k-nokey")["error_code"], "missing_api_key")
 
     def test_reasoning_and_safety_unknown_counts_and_subitems_not_double_counted(self):
         t = FakeTransport()
         t.push(200, ok_body(ds_usage(p=100, c=20, hit=40, miss=60, reasoning=5)))
         t.push(200, ok_body(ds_usage(p=100, c=20, hit=40, miss=60, safety=3)))
-        t.push(200, ok_body(kimi_usage(p=50, c=10), model="kimi-k3.1-pro"))
+        t.push(200, ok_body(kimi_usage(p=50, c=10), model="kimi-k3.2-flash"))
         t.push(200, ok_body(ds_usage(p=10, c=2, hit=0, miss=10, reasoning=0, safety=0)))
         gw = self.make_gw(t)
         r1 = gw.chat("u1", "deepseek", "p", "l1", "s1", MSGS, tier="offpeak")
@@ -873,21 +929,24 @@ class PostgresLedgerRealDBTests(unittest.TestCase):
         self.assertEqual(plat["kimi"]["safety_unknown_count"], 1)
 
     def test_large_costs_sum_exact_and_price_version_pinned(self):
-        t = FakeTransport()
-        for _ in range(3):
-            t.push(200, ok_body(kimi_usage(p=1_000_000, c=1_000_000), model="kimi-k3.1-pro"))
-        gw = self.make_gw(t)
+        # Historical K3.1 Pro large sums exercised on PostgresLedger via offline historical rows.
+        ledger = self.make_ledger()
         expected = 0
         for i, ttl in enumerate(("5m", "1h", "5m")):
-            r = gw.chat("big", "kimi", "p", f"big-l{i}", f"big-a{i}", MSGS, cache_ttl=ttl)
-            expected += r.total_cost_nano
-            self.assertGreater(r.total_cost_nano, 2**31)
-        s = gw.get_user_summary("big")
+            row = self._seed_historical_kimi_row(
+                ledger, attempt_id=f"big-a{i}", logical_id=f"big-l{i}", user_id="big",
+                usage=kimi_usage(p=1_000_000, c=1_000_000), tier=ttl,
+                created_at=datetime(2026, 12, 23, 2, i, tzinfo=timezone.utc), price_tier=ttl,
+            )
+            self.assertGreater(row["total_cost_nano"], 2**31)
+            expected += row["total_cost_nano"]
+        s = ledger.get_user_summary("big")
         self.assertIs(type(s["total_cost_nano"]), int)
         self.assertEqual(s["total_cost_nano"], expected)
-        rows = gw.get_user_attempts("big")
+        rows = ledger.get_user_attempts("big")
         self.assertEqual({r["price_version"] for r in rows}, {PRICE_VERSION})
         self.assertEqual({r["price_tier"] for r in rows}, {"5m", "1h"})
+        self.assertEqual({r["request_model"] for r in rows}, {"kimi-k3.1-pro"})
 
     def test_parameterized_queries_and_no_secret_message_or_raw_error_persistence(self):
         t = FakeTransport()
